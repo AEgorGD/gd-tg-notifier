@@ -135,6 +135,12 @@
       filter: drop-shadow(0 3px 4px rgba(0,0,0,0.45));
     }
 
+    .level-title-link {
+      text-decoration: none;
+      display: inline-block;
+      transition: transform 0.12s ease;
+    }
+    .level-title-link[href]:hover { transform: scale(1.04); }
     .level-title {
       font-size: clamp(30px, 5vw, 48px);
       line-height: 1.05;
@@ -207,24 +213,20 @@
     }
     .diff-wrap {
       position: relative;
-      width: 116px;
-      height: 116px;
+      width: 136px;
+      height: 124px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .diff-ring {
       position: absolute;
-      width: 104px;
-      height: 104px;
       object-fit: contain;
       display: none;
       pointer-events: none;
     }
     .diff-ring.visible { display: block; }
     .diff-ring.fire {
-      width: 114px;
-      height: 136px;
       transform: translateY(-9px);
     }
     .diff-face {
@@ -234,6 +236,9 @@
       height: 78px;
       object-fit: contain;
       filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.4));
+    }
+    .diff-face.demon-offset {
+      transform: translateY(-4px);
     }
     .diff-label {
       font-size: 18px;
@@ -340,6 +345,9 @@
     }
     .gd-btn-sm.blue {
       background: linear-gradient(180deg, #32b8ff 0%, #0d67c9 100%);
+    }
+    .gd-btn-sm.purple {
+      background: linear-gradient(180deg, #b855ff 0%, #6d1cc9 100%);
     }
     .gd-btn-sm:hover { transform: scale(1.06); }
     .gd-btn-sm:active { transform: scale(0.95); }
@@ -512,7 +520,9 @@
         <button class="info-btn" id="info-btn" type="button" title="Описание уровня">
           <img src="assets/icon_info.png" alt="Info" />
         </button>
-        <h1 class="level-title gd-text" id="level-title">GDLink</h1>
+        <a class="level-title-link" id="level-title-link" target="_blank" rel="noopener" title="Открыть в GDBrowser">
+          <h1 class="level-title gd-text" id="level-title">GDLink</h1>
+        </a>
         <span class="title-suffix gd-text gd-gold" id="title-suffix"></span>
       </div>
       <a class="level-author gd-text gd-gold" id="level-author" href="#" target="_blank" rel="noopener"></a>
@@ -613,6 +623,15 @@
       const playCaption = document.getElementById("play-caption");
       const copyIdBtn = document.getElementById("copy-id-btn");
       const copyLinkBtn = document.getElementById("copy-link-btn");
+      const levelTitleLink = document.getElementById("level-title-link");
+
+      function setGDBrowserUrl(url) {
+        if (!url) {
+          levelTitleLink.removeAttribute("href");
+          return;
+        }
+        levelTitleLink.href = url;
+      }
       const songBox = document.getElementById("song-box");
       const songTitle = document.getElementById("song-title");
       const songAuthor = document.getElementById("song-author");
@@ -643,10 +662,12 @@
         previewLevelID = parts[0];
         copyableID = parts[0];
         levelTitle.textContent = "LEVEL #" + parts[0];
+        setGDBrowserUrl("https://gdbrowser.com/" + encodeURIComponent(parts[0]));
       } else if (parts[0] === "level" && parts[1]) {
         previewLevelID = parts[1];
         copyableID = parts[1];
         levelTitle.textContent = "LEVEL #" + parts[1];
+        setGDBrowserUrl("https://gdbrowser.com/" + encodeURIComponent(parts[1]));
       } else if (parts[0] === "list" && parts[1]) {
         copyableID = parts[1];
         tagPill.textContent = "LEVEL LIST";
@@ -655,9 +676,11 @@
         levelAuthor.textContent = "ОТКРЫТЬ ЛИСТ В GEOMETRY DASH";
         levelAuthor.removeAttribute("href");
         diffLabel.textContent = "LIST";
+        setGDBrowserUrl("https://gdbrowser.com/search/" + encodeURIComponent(parts[1]) + "?list");
       } else if (parts[0] === "gauntlet" && parts[1]) {
         document.body.classList.add("theme-dark");
         previewGauntletID = parseInt(parts[1], 10);
+        setGDBrowserUrl("https://gdbrowser.com/gauntlets");
         if (parts[2]) {
           previewGauntletSlot = parseInt(parts[2], 10);
           levelTitle.textContent = "GAUNTLET #" + parts[1] + " · #" + parts[2];
@@ -679,8 +702,12 @@
         if (parts[2]) {
           previewLevelID = parts[1];
           copyableID = parts[1];
+          setGDBrowserUrl("https://gdbrowser.com/" + encodeURIComponent(parts[1]));
         } else if (!parts[1] && (parts[0] === "daily" || parts[0] === "weekly")) {
           previewLevelID = parts[0];
+          setGDBrowserUrl("https://gdbrowser.com/" + parts[0]);
+        } else {
+          setGDBrowserUrl("https://gdbrowser.com/");
         }
       }
 
@@ -775,6 +802,7 @@
         levelAuthor.textContent = "BY " + author.toUpperCase();
         levelAuthor.href = "https://gdbrowser.com/u/" + encodeURIComponent(author);
         enableCopyID(d.id);
+        if (d.id) setGDBrowserUrl("https://gdbrowser.com/" + encodeURIComponent(d.id));
 
         if (customTag) {
           titleSuffix.textContent = "(" + customTag + ")";
@@ -784,11 +812,12 @@
           titleSuffix.classList.add("visible");
         }
 
-        // Difficulty face + Featured / Epic / Legendary / Mythic ring
+        // Difficulty face + Featured / Epic / Legendary / Mythic ring (exact 0.65x GD UHD scale!)
         const diffStr = (d.difficulty || "N/A").toLowerCase();
+        const isDemon = diffStr.includes("demon");
+        diffFace.classList.toggle("demon-offset", isDemon);
         diffFace.onload = () => {
           if (!diffFace.classList.contains("gauntlet-icon") && diffFace.naturalWidth > 0) {
-            // Uniform GD UHD scale (0.65x) so all demon heads match normal 120px faces and horns extend past the ring!
             diffFace.style.width = Math.round(diffFace.naturalWidth * 0.65) + "px";
             diffFace.style.height = Math.round(diffFace.naturalHeight * 0.65) + "px";
           }
@@ -796,6 +825,12 @@
         diffFace.src = DIFF_MAP[diffStr] || "assets/diff_na.png?v=2";
         diffLabel.textContent = (d.difficulty || "N/A").toUpperCase();
 
+        diffRing.onload = () => {
+          if (diffRing.naturalWidth > 0) {
+            diffRing.style.width = Math.round(diffRing.naturalWidth * 0.65) + "px";
+            diffRing.style.height = Math.round(diffRing.naturalHeight * 0.65) + "px";
+          }
+        };
         diffRing.className = "diff-ring";
         const epicVal = Number(d.epicValue || 0);
         if (epicVal === 3 || d.mythic) {
