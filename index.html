@@ -30,18 +30,19 @@
       min-height: 100vh;
     }
 
-    /* Authentic GD corner stairs */
+    /* Authentic GD corner stairs (all 4 corners) */
     .corner {
       position: fixed;
-      bottom: 0;
       width: 110px;
       height: auto;
       pointer-events: none;
       z-index: 1;
       image-rendering: auto;
     }
-    .corner-left { left: 0; }
-    .corner-right { right: 0; transform: scaleX(-1); }
+    .corner-bottom-left  { bottom: 0; left: 0; }
+    .corner-bottom-right { bottom: 0; right: 0; transform: scaleX(-1); }
+    .corner-top-left     { top: 0; left: 0; transform: scaleY(-1); }
+    .corner-top-right    { top: 0; right: 0; transform: scale(-1, -1); }
 
     /* Classic GD Pusab outlined text */
     .gd-text {
@@ -154,21 +155,26 @@
     }
     .diff-wrap {
       position: relative;
-      width: 96px;
-      height: 96px;
+      width: 120px;
+      height: 120px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .diff-ring {
       position: absolute;
-      width: 112px;
-      height: 112px;
+      width: 116px;
+      height: 116px;
       object-fit: contain;
       display: none;
       pointer-events: none;
     }
     .diff-ring.visible { display: block; }
+    .diff-ring.fire {
+      width: 122px;
+      height: 144px;
+      transform: translateY(-10px);
+    }
     .diff-face {
       position: relative;
       z-index: 1;
@@ -442,8 +448,10 @@
   </style>
 </head>
 <body>
-  <img class="corner corner-left" src="assets/side_art.png" alt="" />
-  <img class="corner corner-right" src="assets/side_art.png" alt="" />
+  <img class="corner corner-top-left" src="assets/side_art.png" alt="" />
+  <img class="corner corner-top-right" src="assets/side_art.png" alt="" />
+  <img class="corner corner-bottom-left" src="assets/side_art.png" alt="" />
+  <img class="corner corner-bottom-right" src="assets/side_art.png" alt="" />
 
   <main class="stage">
     <header class="header">
@@ -708,20 +716,22 @@
           tagPill.classList.add("visible");
         }
 
-        // Difficulty face + glow ring
+        // Difficulty face + Featured / Epic / Legendary / Mythic ring
         const diffStr = (d.difficulty || "N/A").toLowerCase();
         diffFace.src = DIFF_MAP[diffStr] || "assets/diff_na.png";
         diffLabel.textContent = (d.difficulty || "N/A").toUpperCase();
 
-        if (d.mythic) {
+        diffRing.className = "diff-ring";
+        const epicVal = Number(d.epicValue || 0);
+        if (epicVal === 3 || d.mythic) {
           diffRing.src = "assets/ring_mythic.png";
-          diffRing.classList.add("visible");
-        } else if (d.legendary) {
+          diffRing.classList.add("visible", "fire");
+        } else if (epicVal === 2 || d.legendary) {
           diffRing.src = "assets/ring_legendary.png";
-          diffRing.classList.add("visible");
-        } else if (d.epic) {
+          diffRing.classList.add("visible", "fire");
+        } else if (epicVal === 1 || d.epic) {
           diffRing.src = "assets/ring_epic.png";
-          diffRing.classList.add("visible");
+          diffRing.classList.add("visible", "fire");
         } else if (d.featured) {
           diffRing.src = "assets/ring_featured.png";
           diffRing.classList.add("visible");
