@@ -2,7 +2,8 @@
 """
 Geometry Dash Daily / Weekly / Event / Gauntlet / Rated Levels Telegram Notifier.
 Designed to run via GitHub Actions on a cron schedule (no VPS required).
-Uses only the Python standard library.
+Uses GDBrowser public API (works reliably from GitHub Actions without Cloudflare 403),
+with automatic fallback to boomlings.com. Uses only the Python standard library.
 """
 
 import argparse
@@ -14,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+GDBROWSER_BASE = "https://gdbrowser.com/api"
 GD_BASE = "https://www.boomlings.com/database"
 GD_SECRET = "Wmfd2893gb7"
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
@@ -47,6 +49,20 @@ EPIC_TIERS = {
     2: "Legendary",
     3: "Mythic",
 }
+
+
+def gdbrowser_get(path: str):
+    url = f"{GDBROWSER_BASE}/{path.lstrip('/')}"
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "gd-tg-notifier/1.0 (+https://github.com)"},
+        method="GET",
+    )
+    with urllib.request.urlopen(req, timeout=25) as resp:
+        raw = resp.read().decode("utf-8", errors="replace").strip()
+        if not raw or raw == "-1":
+            return None
+        return json.loads(raw)
 
 
 def gd_post(endpoint: str, params: dict) -> str:
@@ -90,6 +106,49 @@ def parse_users_section(raw_users: str) -> dict[str, str]:
     return users
 
 
+def normalize_gdbrowser_level(d: dict) -> dict:
+    stars = int(d.get("stars") or 0)
+    length_str = str(d.get("length") or "").lower()
+    is_platformer = (length_str == "plat." or length_str == "platformer" or bool(d.get("platformer")))
+    coins = int(d.get("coins") or 0)
+    verified_coins = bool(d.get("verifiedCoins"))
+
+    epic_val = d.get("epicValue")
+    if isinstance(epic_val, int) and epic_val in EPIC_TIERS:
+        rate_tier = EPIC_TIERS[epic_val]
+    elif d.get("mythic"):
+        rate_tier = "Mythic"
+    elif d.get("legendary"):
+        rate_tier = "Legendary"
+    elif d.get("epic"):
+        rate_tier = "Epic"
+    elif d.get("featured"):
+        rate_tier = "Featured"
+    elif stars > 0:
+        rate_tier = "Star Rate"
+    else:
+        rate_tier = None
+
+    daily_num = d.get("dailyNumber")
+    if isinstance(daily_num, str) and daily_num.isdigit():
+        daily_num = int(daily_num)
+    elif not isinstance(daily_num, int):
+        daily_num = None
+
+    return {
+        "level_id": str(d.get("id")) if d.get("id") is not None else None,
+        "name": d.get("name") or "Unknown",
+        "author": d.get("author") or None,
+        "stars": stars,
+        "is_platformer": is_platformer,
+        "coins": coins,
+        "verified_coins": verified_coins,
+        "difficulty": d.get("difficulty") or "N/A",
+        "rate_tier": rate_tier,
+        "daily_id": daily_num,
+    }
+
+
 def parse_level_kv(kv: dict, users: dict[str, str] | None = None) -> dict:
     stars = int(kv["18"]) if kv.get("18", "").isdigit() else 0
     is_platformer = kv.get("15") == "5"
@@ -129,104 +188,130 @@ def parse_level_kv(kv: dict, users: dict[str, str] | None = None) -> dict:
         "verified_coins": verified_coins,
         "difficulty": difficulty,
         "rate_tier": rate_tier,
-        "daily_num": int(kv["41"]) if kv.get("41", "").isdigit() else None,
+        "daily_id": int(kv["41"]) if kv.get("41", "").isdigit() else None,
     }
 
 
 def fetch_timely(timely_type: int) -> dict | None:
     """timely_type: 0=Daily, 1=Weekly, 2=Event"""
-    daily_num = None
-    time_left = 0
+    slug = {0: "daily", 1: "weekly", 2: "event"}[timely_type]
 
+    # 1) Try GDBrowser API first
+    try:
+        d = gdbrowser_get(f"level/{slug}")
+        if isinstance(d, dict) and d.get("id"):
+            info = normalize_gdbrowser_level(d)
+            if info["daily_id"] is None and info["level_id"] and info["level_id"].isdigit():
+                info["daily_id"] = int(info["level_id"])
+            return info
+    except Exception as e:
+        print(f"[warn] gdbrowser level/{slug} failed: {e}", file=sys.stderr)
+
+    # 2) Fallback to boomlings.com
+    daily_num = None
     try:
         raw = gd_post("getGJDailyLevel.php", {"type": str(timely_type)})
         if raw and raw != "-1" and "|" in raw:
-            parts = raw.split("|")
-            if parts[0].lstrip("-").isdigit():
-                daily_num = int(parts[0])
-            if len(parts) > 1 and parts[1].lstrip("-").isdigit():
-                time_left = int(parts[1])
+            p0 = raw.split("|")[0]
+            if p0.lstrip("-").isdigit():
+                daily_num = int(p0)
     except Exception as e:
-        print(f"[warn] getGJDailyLevel({timely_type}) failed: {e}", file=sys.stderr)
+        print(f"[warn] boomlings getGJDailyLevel({timely_type}) failed: {e}", file=sys.stderr)
 
-    info = {
-        "daily_id": daily_num,
-        "time_left": time_left,
-        "level_id": None,
-        "name": None,
-        "author": None,
-        "stars": 0,
-        "is_platformer": False,
-        "coins": 0,
-        "verified_coins": False,
-        "difficulty": None,
-        "rate_tier": None,
-    }
-
-    # Fetch level metadata (-1=Daily, -2=Weekly, -3=Event)
     special_id = -(timely_type + 1)
     try:
         lvl_raw = gd_post("downloadGJLevel22.php", {"levelID": str(special_id)})
         if lvl_raw and lvl_raw != "-1":
-            lvl_part = lvl_raw.split("#")[0]
-            parsed = parse_level_kv(parse_kv(lvl_part, ":"))
-            info.update({
-                "level_id": parsed["level_id"],
-                "name": parsed["name"],
-                "stars": parsed["stars"],
-                "is_platformer": parsed["is_platformer"],
-                "coins": parsed["coins"],
-                "verified_coins": parsed["verified_coins"],
-                "difficulty": parsed["difficulty"],
-                "rate_tier": parsed["rate_tier"],
-            })
-            if info["daily_id"] is None:
-                if parsed["daily_num"] is not None:
-                    info["daily_id"] = parsed["daily_num"]
-                elif parsed["level_id"] and parsed["level_id"].isdigit():
-                    info["daily_id"] = int(parsed["level_id"])
+            parsed = parse_level_kv(parse_kv(lvl_raw.split("#")[0], ":"))
+            if daily_num is not None:
+                parsed["daily_id"] = daily_num
+            elif parsed["daily_id"] is None and parsed["level_id"] and parsed["level_id"].isdigit():
+                parsed["daily_id"] = int(parsed["level_id"])
+            return parsed
     except Exception as e:
-        print(f"[warn] downloadGJLevel22({special_id}) failed: {e}", file=sys.stderr)
+        print(f"[warn] boomlings downloadGJLevel22({special_id}) failed: {e}", file=sys.stderr)
 
-    if info["daily_id"] is None:
-        return None
-    return info
+    return None
 
 
-def fetch_gauntlets() -> dict[int, list[str]]:
-    raw = gd_post("getGJGauntlets21.php", {"special": "1"})
-    if not raw or raw == "-1":
-        return {}
-    body = raw.split("#")[0]
-    gauntlets: dict[int, list[str]] = {}
-    for entry in body.split("|"):
-        if not entry:
-            continue
-        kv = parse_kv(entry, ":")
-        if "1" in kv and kv["1"].isdigit():
-            gid = int(kv["1"])
-            levels = [x for x in kv.get("3", "").split(",") if x]
-            gauntlets[gid] = levels
-    return gauntlets
+def fetch_gauntlets() -> dict[int, dict]:
+    """Returns {gauntlet_id: {'name': str, 'levels': [level_id, ...]}}"""
+    # 1) Try GDBrowser API first
+    try:
+        data = gdbrowser_get("gauntlets")
+        if isinstance(data, list) and data:
+            out: dict[int, dict] = {}
+            for item in data:
+                if not isinstance(item, dict):
+                    continue
+                gid = item.get("id")
+                if isinstance(gid, str) and gid.isdigit():
+                    gid = int(gid)
+                if not isinstance(gid, int):
+                    continue
+                lvls = [str(x) for x in (item.get("levels") or []) if x]
+                name = item.get("name") or GAUNTLET_NAMES.get(gid, f"Gauntlet #{gid}")
+                out[gid] = {"name": name, "levels": lvls}
+            if out:
+                return out
+    except Exception as e:
+        print(f"[warn] gdbrowser gauntlets failed: {e}", file=sys.stderr)
+
+    # 2) Fallback to boomlings.com
+    try:
+        raw = gd_post("getGJGauntlets21.php", {"special": "1"})
+        if raw and raw != "-1":
+            out = {}
+            for entry in raw.split("#")[0].split("|"):
+                if not entry:
+                    continue
+                kv = parse_kv(entry, ":")
+                if "1" in kv and kv["1"].isdigit():
+                    gid = int(kv["1"])
+                    lvls = [x for x in kv.get("3", "").split(",") if x]
+                    out[gid] = {
+                        "name": GAUNTLET_NAMES.get(gid, f"Gauntlet #{gid}"),
+                        "levels": lvls,
+                    }
+            return out
+    except Exception as e:
+        print(f"[warn] boomlings getGJGauntlets21 failed: {e}", file=sys.stderr)
+
+    return {}
 
 
 def fetch_levels_by_ids(level_ids: list[str]) -> list[dict]:
     if not level_ids:
         return []
     by_id: dict[str, dict] = {}
+
+    # 1) Try GDBrowser API first
     try:
-        raw = gd_post("getGJLevels21.php", {"type": "10", "str": ",".join(level_ids)})
-        if raw and raw != "-1":
-            sections = raw.split("#")
-            users = parse_users_section(sections[1]) if len(sections) > 1 else {}
-            for entry in sections[0].split("|"):
-                if not entry:
-                    continue
-                parsed = parse_level_kv(parse_kv(entry, ":"), users)
-                if parsed["level_id"]:
-                    by_id[parsed["level_id"]] = parsed
+        query = ",".join(level_ids)
+        data = gdbrowser_get(f"search/{query}?type=10")
+        if isinstance(data, list):
+            for item in data:
+                if isinstance(item, dict) and item.get("id"):
+                    norm = normalize_gdbrowser_level(item)
+                    by_id[norm["level_id"]] = norm
     except Exception as e:
-        print(f"[warn] getGJLevels21({level_ids}) failed: {e}", file=sys.stderr)
+        print(f"[warn] gdbrowser search({level_ids}) failed: {e}", file=sys.stderr)
+
+    # 2) Fallback to boomlings.com if empty
+    if not by_id:
+        try:
+            raw = gd_post("getGJLevels21.php", {"type": "10", "str": ",".join(level_ids)})
+            if raw and raw != "-1":
+                sections = raw.split("#")
+                users = parse_users_section(sections[1]) if len(sections) > 1 else {}
+                for entry in sections[0].split("|"):
+                    if not entry:
+                        continue
+                    parsed = parse_level_kv(parse_kv(entry, ":"), users)
+                    if parsed["level_id"]:
+                        by_id[parsed["level_id"]] = parsed
+        except Exception as e:
+            print(f"[warn] boomlings getGJLevels21({level_ids}) failed: {e}", file=sys.stderr)
 
     result = []
     for lid in level_ids:
@@ -248,9 +333,30 @@ def fetch_levels_by_ids(level_ids: list[str]) -> list[dict]:
 
 
 def fetch_recent_rated(pages: int = 2) -> list[dict]:
-    """Fetch most recently rated (Awarded, type=11) levels across N pages (10 per page)."""
+    """Fetch most recently rated (Awarded) levels across N pages (10 per page)."""
     levels: list[dict] = []
     seen: set[str] = set()
+
+    # 1) Try GDBrowser API first
+    try:
+        for page in range(pages):
+            data = gdbrowser_get(f"search/*?type=awarded&count=10&page={page}")
+            if not isinstance(data, list) or not data:
+                break
+            for item in data:
+                if not isinstance(item, dict) or not item.get("id"):
+                    continue
+                norm = normalize_gdbrowser_level(item)
+                lid = norm["level_id"]
+                if lid and lid not in seen:
+                    seen.add(lid)
+                    levels.append(norm)
+        if levels:
+            return levels
+    except Exception as e:
+        print(f"[warn] gdbrowser awarded failed: {e}", file=sys.stderr)
+
+    # 2) Fallback to boomlings.com
     for page in range(pages):
         try:
             raw = gd_post("getGJLevels21.php", {"type": "11", "page": str(page)})
@@ -267,7 +373,7 @@ def fetch_recent_rated(pages: int = 2) -> list[dict]:
                     seen.add(lid)
                     levels.append(parsed)
         except Exception as e:
-            print(f"[warn] getGJLevels21(type=11, page={page}) failed: {e}", file=sys.stderr)
+            print(f"[warn] boomlings getGJLevels21(type=11, page={page}) failed: {e}", file=sys.stderr)
             break
     return levels
 
@@ -323,6 +429,8 @@ def format_timely_msg(emoji: str, label: str, info: dict) -> str:
     lines = [f"{emoji} <b>Новый {label}!</b>"]
     if info.get("name"):
         lines.append(f"Название: <b>{escape_html(info['name'])}</b>")
+    if info.get("author"):
+        lines.append(f"Автор: {escape_html(info['author'])}")
     if info.get("difficulty"):
         lines.append(f"Сложность: {info['difficulty']}")
     rew_line = format_reward_line(info)
@@ -330,13 +438,14 @@ def format_timely_msg(emoji: str, label: str, info: dict) -> str:
         lines.append(rew_line)
     if info.get("level_id"):
         lines.append(f"ID уровня: <code>{info['level_id']}</code>")
-    lines.append(f"#{info['daily_id']}")
+    if info.get("daily_id") is not None:
+        lines.append(f"#{info['daily_id']}")
     return "\n".join(lines)
 
 
-def format_gauntlet_msg(gid: int, level_ids: list[str]) -> str:
-    gname = GAUNTLET_NAMES.get(gid, f"Gauntlet #{gid}")
-    levels = fetch_levels_by_ids(level_ids)
+def format_gauntlet_msg(gid: int, ginfo: dict) -> str:
+    gname = ginfo.get("name") or GAUNTLET_NAMES.get(gid, f"Gauntlet #{gid}")
+    levels = fetch_levels_by_ids(ginfo.get("levels") or [])
     blocks = [
         f"🗺️ <b>Новый Gauntlet!</b>\nНазвание: <b>{escape_html(gname)} Gauntlet</b>\nID гаунтлета: <code>{gid}</code>",
     ]
@@ -463,21 +572,22 @@ def main() -> int:
         if gauntlets:
             old_ids = set(state.get("gauntlet_ids", []))
             cur_ids = sorted(gauntlets.keys())
-            added = [gid for gid in cur_ids if gid not in old_ids]
-            if added:
+            if not old_ids:
                 new_state["gauntlet_ids"] = cur_ids
-                for gid in added:
-                    messages.append(format_gauntlet_msg(gid, gauntlets[gid]))
+            else:
+                added = [gid for gid in cur_ids if gid not in old_ids]
+                if added:
+                    new_state["gauntlet_ids"] = cur_ids
+                    for gid in added:
+                        messages.append(format_gauntlet_msg(gid, gauntlets[gid]))
 
         if rated:
             old_rated = set(state.get("rated_ids", []))
             if not old_rated:
-                # First time rated tracking runs on an existing state.json
                 new_state["rated_ids"] = [lvl["level_id"] for lvl in rated if lvl.get("level_id")]
             else:
                 newly_rated = [lvl for lvl in rated if lvl.get("level_id") and lvl["level_id"] not in old_rated]
                 if newly_rated:
-                    # Keep up to 100 most recent seen rated IDs to prevent re-notifying if RobTop unrates/reorders
                     merged_ids = [lvl["level_id"] for lvl in rated if lvl.get("level_id")]
                     for oid in state.get("rated_ids", []):
                         if oid not in merged_ids and len(merged_ids) < 100:
@@ -490,10 +600,6 @@ def main() -> int:
         for m in messages:
             print(m)
             print("---")
-        if rated:
-            print("\n--- SAMPLE NEWLY RATED MESSAGE (top 2) ---")
-            for m in format_rated_msgs(rated[:2]):
-                print(m)
         return 0
 
     for idx, msg in enumerate(messages):
