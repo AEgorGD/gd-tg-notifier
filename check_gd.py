@@ -53,16 +53,24 @@ EPIC_TIERS = {
 
 def gdbrowser_get(path: str):
     url = f"{GDBROWSER_BASE}/{path.lstrip('/')}"
-    req = urllib.request.Request(
-        url,
-        headers={"User-Agent": "gd-tg-notifier/1.0 (+https://github.com)"},
-        method="GET",
-    )
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        raw = resp.read().decode("utf-8", errors="replace").strip()
-        if not raw or raw == "-1":
-            return None
-        return json.loads(raw)
+    last_err = None
+    for attempt in range(2):
+        try:
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "gd-tg-notifier/1.0 (+https://github.com)"},
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                raw = resp.read().decode("utf-8", errors="replace").strip()
+                if not raw or raw == "-1":
+                    return None
+                return json.loads(raw)
+        except Exception as e:
+            last_err = e
+            if attempt == 0:
+                time.sleep(2)
+    raise last_err
 
 
 def gd_post(endpoint: str, params: dict) -> str:
