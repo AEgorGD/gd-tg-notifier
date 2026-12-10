@@ -207,25 +207,25 @@
     }
     .diff-wrap {
       position: relative;
-      width: 120px;
-      height: 120px;
+      width: 116px;
+      height: 116px;
       display: flex;
       align-items: center;
       justify-content: center;
     }
     .diff-ring {
       position: absolute;
-      width: 116px;
-      height: 116px;
+      width: 104px;
+      height: 104px;
       object-fit: contain;
       display: none;
       pointer-events: none;
     }
     .diff-ring.visible { display: block; }
     .diff-ring.fire {
-      width: 122px;
-      height: 144px;
-      transform: translateY(-10px);
+      width: 114px;
+      height: 136px;
+      transform: translateY(-9px);
     }
     .diff-face {
       position: relative;
@@ -786,7 +786,14 @@
 
         // Difficulty face + Featured / Epic / Legendary / Mythic ring
         const diffStr = (d.difficulty || "N/A").toLowerCase();
-        diffFace.src = DIFF_MAP[diffStr] || "assets/diff_na.png";
+        diffFace.onload = () => {
+          if (!diffFace.classList.contains("gauntlet-icon") && diffFace.naturalWidth > 0) {
+            // Uniform GD UHD scale (0.65x) so all demon heads match normal 120px faces and horns extend past the ring!
+            diffFace.style.width = Math.round(diffFace.naturalWidth * 0.65) + "px";
+            diffFace.style.height = Math.round(diffFace.naturalHeight * 0.65) + "px";
+          }
+        };
+        diffFace.src = DIFF_MAP[diffStr] || "assets/diff_na.png?v=2";
         diffLabel.textContent = (d.difficulty || "N/A").toUpperCase();
 
         diffRing.className = "diff-ring";
