@@ -2,12 +2,16 @@ name: Check Geometry Dash Updates
 
 on:
   schedule:
-    # Проверка каждые полчаса — в 15 и 45 минут каждого часа
-    - cron: '15,45 * * * *'
+    # Проверка каждые 10 минут: 0, 10, 20, 30, 40, 50 каждого часа
+    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: check-gd
+  cancel-in-progress: false
 
 jobs:
   check:
@@ -34,5 +38,6 @@ jobs:
             git config user.email "github-actions[bot]@users.noreply.github.com"
             git add state.json
             git commit -m "Update GD state"
+            git pull --rebase origin main
             git push
           fi
