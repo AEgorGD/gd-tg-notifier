@@ -3,318 +3,618 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GDLink — Открыть в Geometry Dash</title>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <title>GDLink — Geometry Dash</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&display=swap" rel="stylesheet" />
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      min-height: 100%;
+      width: 100%;
+      overflow-x: hidden;
+      background: linear-gradient(180deg, #0066ff 0%, #0044c7 52%, #00237d 100%);
+      color: #ffffff;
+      font-family: 'Lilita One', 'Impact', system-ui, sans-serif;
+    }
+
     body {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 18px 28px;
       min-height: 100vh;
+    }
+
+    /* Authentic GD corner stairs */
+    .corner {
+      position: fixed;
+      bottom: 0;
+      width: 110px;
+      height: auto;
+      pointer-events: none;
+      z-index: 1;
+      image-rendering: auto;
+    }
+    .corner-left { left: 0; }
+    .corner-right { right: 0; transform: scaleX(-1); }
+
+    /* Classic GD Pusab outlined text */
+    .gd-text {
+      color: #ffffff;
+      text-shadow:
+        -2px -2px 0 #000,
+         2px -2px 0 #000,
+        -2px  2px 0 #000,
+         2px  2px 0 #000,
+         0px  3px 0 #000,
+         0px  5px 8px rgba(0, 0, 0, 0.45);
+      letter-spacing: 0.6px;
+    }
+    .gd-gold {
+      color: #ffdf2e;
+    }
+    .gd-cyan {
+      color: #5ce1ff;
+    }
+    .gd-green {
+      color: #7dff42;
+    }
+
+    .stage {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: 920px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+
+    /* Top Header */
+    .header {
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .tag-pill {
+      display: none;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.38);
+      border: 2px solid #ffdf2e;
+      font-size: 13px;
+      color: #ffdf2e;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 2px;
+    }
+    .tag-pill.visible { display: inline-block; }
+
+    .title-row {
       display: flex;
       align-items: center;
       justify-content: center;
-      background: radial-gradient(circle at top, #1f2747 0%, #101321 70%);
-      color: #f4f7ff;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      padding: 20px;
+      gap: 10px;
+      flex-wrap: wrap;
     }
-    .card {
+    .info-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+      display: none;
+      transition: transform 0.12s ease;
+    }
+    .info-btn.visible { display: inline-flex; }
+    .info-btn:hover { transform: scale(1.12); }
+    .info-btn:active { transform: scale(0.95); }
+    .info-btn img {
+      width: 30px;
+      height: 30px;
+      filter: drop-shadow(0 3px 4px rgba(0,0,0,0.45));
+    }
+
+    .level-title {
+      font-size: clamp(30px, 5vw, 48px);
+      line-height: 1.05;
+      word-break: break-word;
+    }
+    .level-author {
+      font-size: clamp(19px, 2.8vw, 28px);
+      text-decoration: none;
+      transition: transform 0.12s ease;
+      display: inline-block;
+    }
+    .level-author:hover { transform: scale(1.05); }
+
+    /* Middle 3-column GD LevelInfo layout */
+    .middle {
       width: 100%;
-      max-width: 460px;
-      background: #1b2038;
-      border: 3px solid #73d8ff;
-      border-radius: 18px;
-      padding: 26px 22px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 20px;
+      margin: 6px 0;
+    }
+
+    /* Left Column: Difficulty + Stars + Coins + Meta */
+    .col-left {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .diff-wrap {
+      position: relative;
+      width: 96px;
+      height: 96px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .diff-ring {
+      position: absolute;
+      width: 112px;
+      height: 112px;
+      object-fit: contain;
+      display: none;
+      pointer-events: none;
+    }
+    .diff-ring.visible { display: block; }
+    .diff-face {
+      position: relative;
+      z-index: 1;
+      width: 78px;
+      height: 78px;
+      object-fit: contain;
+      filter: drop-shadow(0 4px 6px rgba(0, 0, 0, 0.4));
+    }
+    .diff-label {
+      font-size: 18px;
       text-align: center;
-      box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
-    }
-    .brand {
-      font-size: 13px;
-      font-weight: 800;
-      letter-spacing: 2px;
+      line-height: 1.05;
       text-transform: uppercase;
-      color: #ffea05;
-      margin-bottom: 8px;
     }
-    .target {
-      font-size: 26px;
-      font-weight: 800;
-      color: #73d8ff;
+    .stars-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 20px;
+    }
+    .stars-row img {
+      width: 22px;
+      height: 22px;
+      object-fit: contain;
+    }
+    .coins-row {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-height: 22px;
+    }
+    .coins-row img {
+      width: 22px;
+      height: 22px;
+      object-fit: contain;
+    }
+    .coins-row img.unverified {
+      filter: sepia(1) saturate(2.5) hue-rotate(-15deg) brightness(0.95);
+    }
+
+    .mini-details {
+      margin-top: 6px;
+      background: rgba(0, 14, 54, 0.36);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      border-radius: 10px;
+      padding: 7px 12px;
+      font-size: 13px;
+      line-height: 1.45;
+      color: #dce8ff;
+      text-shadow: 1px 1px 0 #000;
+      text-align: left;
+      width: 100%;
+      max-width: 240px;
+    }
+    .mini-details b { color: #ffdf2e; font-weight: 400; }
+
+    /* Center Column: Giant GD Play Button */
+    .col-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .play-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: none;
+      border: none;
+      cursor: pointer;
+      text-decoration: none;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .play-btn:hover { transform: scale(1.08); }
+    .play-btn:active { transform: scale(0.94); }
+    .play-btn img {
+      width: clamp(128px, 18vw, 164px);
+      height: clamp(128px, 18vw, 164px);
+      object-fit: contain;
+      filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.45));
+    }
+
+    .play-caption {
+      font-size: 14px;
+      color: #a8e4ff;
+      text-shadow: 1px 1px 0 #000;
+      text-align: center;
+      max-width: 240px;
+      min-height: 18px;
+    }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .gd-btn-sm {
+      font-family: inherit;
+      font-size: 14px;
+      color: #fff;
+      background: linear-gradient(180deg, #7be619 0%, #40a60c 100%);
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 2px #000, 0 4px 8px rgba(0, 0, 0, 0.4);
+      border-radius: 9px;
+      padding: 5px 12px;
+      cursor: pointer;
+      text-decoration: none;
+      text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+      transition: transform 0.12s ease;
+    }
+    .gd-btn-sm.blue {
+      background: linear-gradient(180deg, #32b8ff 0%, #0d67c9 100%);
+    }
+    .gd-btn-sm:hover { transform: scale(1.06); }
+    .gd-btn-sm:active { transform: scale(0.95); }
+
+    /* Right Column: Downloads, Likes, Length, Orbs */
+    .col-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 10px;
+      padding-left: 16px;
+    }
+    .stat-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: clamp(18px, 2.4vw, 23px);
+    }
+    .stat-item img {
+      width: 30px;
+      height: 30px;
+      object-fit: contain;
+      filter: drop-shadow(0 2px 3px rgba(0,0,0,0.45));
+    }
+
+    /* Bottom: Authentic GD Brown Song Box */
+    .song-box {
+      position: relative;
+      width: 100%;
+      max-width: 600px;
+      background: linear-gradient(180deg, #a66033 0%, #874923 100%);
+      border: 4px solid #ffffff;
+      box-shadow:
+        0 0 0 3px #000000,
+        inset 0 0 0 3px #000000,
+        0 10px 24px rgba(0, 0, 0, 0.45);
+      border-radius: 16px;
+      padding: 16px 20px 14px 26px;
+      margin-top: 6px;
+      display: none;
+    }
+    .song-box.visible { display: block; }
+
+    .vinyl {
+      position: absolute;
+      top: -16px;
+      left: -16px;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #73d8ff 0 22%, #111 24% 62%, #333 64% 68%, #111 70% 100%);
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 2px #000, 0 4px 8px rgba(0,0,0,0.5);
+    }
+
+    .song-title {
+      font-size: clamp(20px, 3vw, 27px);
+      line-height: 1.1;
       margin-bottom: 6px;
       word-break: break-word;
     }
-    .author {
-      font-size: 14px;
-      color: #c8d2ec;
-      margin-bottom: 14px;
-      min-height: 18px;
-    }
-    .preview {
-      display: none;
-      background: #13172a;
-      border: 2px solid #2f3b66;
-      border-radius: 14px;
-      padding: 14px;
-      margin-bottom: 18px;
-      text-align: left;
-    }
-    .preview.visible { display: block; }
-    .badges {
+    .song-author-row {
       display: flex;
+      align-items: center;
       flex-wrap: wrap;
-      gap: 7px;
+      gap: 12px;
       margin-bottom: 10px;
     }
-    .badge {
-      font-size: 12px;
-      font-weight: 700;
-      padding: 4px 9px;
-      border-radius: 999px;
-      background: #252f52;
-      color: #f4f7ff;
-      border: 1px solid #3c4d85;
+    .song-author {
+      font-size: clamp(17px, 2.4vw, 22px);
     }
-    .badge.star { background: #3b3314; color: #ffea05; border-color: #8c771a; }
-    .badge.tier { background: #3d1620; color: #ff7a8a; border-color: #a6283b; }
-    .badge.diff { background: #163047; color: #73d8ff; border-color: #2e7ca8; }
-    .meta-row {
-      font-size: 13px;
-      color: #b9c4e0;
+    .ng-btn {
+      font-family: inherit;
+      font-size: 14px;
+      color: #fff;
+      background: linear-gradient(180deg, #ff7a29 0%, #c93b0a 100%);
+      border: 3px solid #fff;
+      box-shadow: 0 0 0 2px #000, 0 3px 6px rgba(0, 0, 0, 0.4);
+      border-radius: 8px;
+      padding: 4px 12px;
+      text-decoration: none;
+      text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+      transition: transform 0.12s ease;
+      display: inline-block;
+    }
+    .ng-btn:hover { transform: scale(1.07); }
+    .ng-btn:active { transform: scale(0.95); }
+
+    .song-meta {
+      font-size: 15px;
       display: flex;
-      justify-content: space-between;
-      gap: 8px;
       flex-wrap: wrap;
-      margin-top: 6px;
+      gap: 16px;
+      color: #fff;
+      text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
     }
-    .desc {
-      font-size: 12px;
-      color: #93a1c6;
-      margin-top: 8px;
-      line-height: 1.4;
-      border-top: 1px solid #263054;
-      padding-top: 8px;
+
+    /* Description Modal (GD Brown Alert Popup) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 20;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%;
+      max-width: 440px;
+      background: linear-gradient(180deg, #a66033 0%, #80431d 100%);
+      border: 4px solid #fff;
+      box-shadow: 0 0 0 3px #000, inset 0 0 0 3px #000, 0 14px 36px rgba(0,0,0,0.6);
+      border-radius: 16px;
+      padding: 20px 22px;
+      text-align: center;
+    }
+    .modal h2 {
+      font-size: 24px;
+      margin-bottom: 12px;
+    }
+    .modal-body {
+      background: rgba(0, 0, 0, 0.35);
+      border-radius: 10px;
+      padding: 14px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 15px;
+      line-height: 1.5;
+      color: #fff;
+      margin-bottom: 16px;
       word-break: break-word;
     }
-    .hint {
-      font-size: 13px;
-      color: #b9c4e0;
-      margin-bottom: 18px;
-      line-height: 1.45;
+
+    /* Mobile Responsive Layout */
+    @media (max-width: 720px) {
+      body { padding: 16px 12px 28px; }
+      .corner { width: 64px; opacity: 0.9; }
+      .middle {
+        grid-template-columns: 1fr;
+        gap: 14px;
+      }
+      .col-center { order: -1; }
+      .col-right {
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        padding-left: 0;
+        gap: 12px 18px;
+      }
+      .stat-item { font-size: 17px; }
+      .stat-item img { width: 24px; height: 24px; }
+      .mini-details { max-width: 320px; text-align: center; }
+      .song-box { padding: 14px 16px 12px 20px; }
+      .vinyl { width: 34px; height: 34px; top: -12px; left: -12px; }
     }
-    .btn {
-      display: block;
-      width: 100%;
-      padding: 14px 18px;
-      border-radius: 12px;
-      border: 2px solid #73d8ff;
-      font-size: 16px;
-      font-weight: 700;
-      text-decoration: none;
-      cursor: pointer;
-      margin-bottom: 10px;
-    }
-    .btn-open { background: #eb1717; color: #fff; }
-    .btn-copy { background: #262e4d; color: #ffea05; }
-    .status { font-size: 13px; color: #73d8ff; min-height: 18px; margin-top: 8px; line-height: 1.4; }
   </style>
 </head>
 <body>
-  <div class="card">
-    <div class="brand">GDLink</div>
-    <div class="target" id="target">...</div>
-    <div class="author" id="author"></div>
+  <img class="corner corner-left" src="assets/side_art.png" alt="" />
+  <img class="corner corner-right" src="assets/side_art.png" alt="" />
 
-    <div class="preview" id="preview">
-      <div class="badges" id="badges"></div>
-      <div class="meta-row" id="meta-song"></div>
-      <div class="meta-row" id="meta-stats"></div>
-      <div class="desc" id="desc" style="display:none;"></div>
+  <main class="stage">
+    <header class="header">
+      <div class="tag-pill" id="tag-pill"></div>
+      <div class="title-row">
+        <button class="info-btn" id="info-btn" type="button" title="Описание уровня">
+          <img src="assets/icon_info.png" alt="Info" />
+        </button>
+        <h1 class="level-title gd-text" id="level-title">GDLink</h1>
+      </div>
+      <a class="level-author gd-text gd-gold" id="level-author" href="#" target="_blank" rel="noopener"></a>
+    </header>
+
+    <section class="middle">
+      <!-- Left: Difficulty, Stars, Coins, Info -->
+      <div class="col-left" id="col-left">
+        <div class="diff-wrap">
+          <img class="diff-ring" id="diff-ring" src="" alt="" />
+          <img class="diff-face" id="diff-face" src="assets/diff_na.png" alt="Difficulty" />
+        </div>
+        <div class="diff-label gd-text gd-cyan" id="diff-label">N/A</div>
+        <div class="stars-row gd-text" id="stars-row" style="display:none;">
+          <span id="stars-count">0</span>
+          <img id="stars-icon" src="assets/icon_star.png" alt="Stars" />
+        </div>
+        <div class="coins-row" id="coins-row"></div>
+        <div class="mini-details" id="mini-details" style="display:none;"></div>
+      </div>
+
+      <!-- Center: Big GD Play Button -->
+      <div class="col-center">
+        <a class="play-btn" id="play-btn" href="#" title="Открыть в Geometry Dash">
+          <img src="assets/play_btn.png" alt="PLAY" />
+        </a>
+        <div class="play-caption" id="play-caption">Нажми Play, чтобы открыть в GD</div>
+        <div class="action-row">
+          <button class="gd-btn-sm" id="copy-id-btn" type="button" style="display:none;">COPY ID</button>
+          <button class="gd-btn-sm blue" id="copy-link-btn" type="button">COPY LINK</button>
+        </div>
+      </div>
+
+      <!-- Right: Downloads, Likes, Length, Orbs -->
+      <div class="col-right" id="col-right">
+        <div class="stat-item gd-text" id="stat-downloads" style="display:none;">
+          <img src="assets/icon_downloads.png" alt="Downloads" />
+          <span id="val-downloads">0</span>
+        </div>
+        <div class="stat-item gd-text" id="stat-likes" style="display:none;">
+          <img id="icon-likes" src="assets/icon_likes.png" alt="Likes" />
+          <span id="val-likes">0</span>
+        </div>
+        <div class="stat-item gd-text" id="stat-length" style="display:none;">
+          <img src="assets/icon_length.png" alt="Length" />
+          <span id="val-length">Medium</span>
+        </div>
+        <div class="stat-item gd-text" id="stat-orbs" style="display:none;">
+          <img src="assets/icon_orbs.png" alt="Orbs" />
+          <span id="val-orbs">0</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom: Classic GD Brown Song Box -->
+    <section class="song-box" id="song-box">
+      <div class="vinyl"></div>
+      <div class="song-title gd-text" id="song-title">Song Name</div>
+      <div class="song-author-row">
+        <div class="song-author gd-text gd-gold" id="song-author">BY: Author</div>
+        <a class="ng-btn" id="ng-btn" href="#" target="_blank" rel="noopener" style="display:none;">NEWGROUNDS</a>
+      </div>
+      <div class="song-meta" id="song-meta"></div>
+    </section>
+  </main>
+
+  <!-- Description Popup -->
+  <div class="modal-backdrop" id="desc-modal">
+    <div class="modal">
+      <h2 class="gd-text gd-gold">LEVEL INFO</h2>
+      <div class="modal-body" id="desc-text"></div>
+      <button class="gd-btn-sm" id="desc-close" type="button">OK</button>
     </div>
-
-    <p class="hint" id="hint">Открываем в Geometry Dash...</p>
-    <a class="btn btn-open" id="open-btn" href="#">Открыть в Geometry Dash</a>
-    <button class="btn btn-copy" id="copy-btn" type="button">Скопировать ссылку</button>
-    <div class="status" id="status"></div>
   </div>
 
   <script>
     (function () {
-      const raw = decodeURIComponent((location.search || location.hash || "").replace(/^[?#]/, "")).trim();
+      const raw = decodeURIComponent((location.search || location.hash || "").replace(/^[?#]/, "")).split("&")[0].trim();
       const clean = raw.replace(/^\/+|\/+$/g, "").replace(/[^a-zA-Z0-9/_=:.-]/g, "");
-      const targetEl = document.getElementById("target");
-      const authorEl = document.getElementById("author");
-      const previewEl = document.getElementById("preview");
-      const badgesEl = document.getElementById("badges");
-      const metaSongEl = document.getElementById("meta-song");
-      const metaStatsEl = document.getElementById("meta-stats");
-      const descEl = document.getElementById("desc");
-      const hintEl = document.getElementById("hint");
-      const openBtn = document.getElementById("open-btn");
-      const copyBtn = document.getElementById("copy-btn");
-      const statusEl = document.getElementById("status");
       const isAndroid = /android/i.test(navigator.userAgent || "");
 
+      const tagPill = document.getElementById("tag-pill");
+      const infoBtn = document.getElementById("info-btn");
+      const levelTitle = document.getElementById("level-title");
+      const levelAuthor = document.getElementById("level-author");
+      const diffRing = document.getElementById("diff-ring");
+      const diffFace = document.getElementById("diff-face");
+      const diffLabel = document.getElementById("diff-label");
+      const starsRow = document.getElementById("stars-row");
+      const starsCount = document.getElementById("stars-count");
+      const starsIcon = document.getElementById("stars-icon");
+      const coinsRow = document.getElementById("coins-row");
+      const miniDetails = document.getElementById("mini-details");
+      const playBtn = document.getElementById("play-btn");
+      const playCaption = document.getElementById("play-caption");
+      const copyIdBtn = document.getElementById("copy-id-btn");
+      const copyLinkBtn = document.getElementById("copy-link-btn");
+      const songBox = document.getElementById("song-box");
+      const songTitle = document.getElementById("song-title");
+      const songAuthor = document.getElementById("song-author");
+      const ngBtn = document.getElementById("ng-btn");
+      const songMeta = document.getElementById("song-meta");
+      const descModal = document.getElementById("desc-modal");
+      const descText = document.getElementById("desc-text");
+      const descClose = document.getElementById("desc-close");
+
       if (!clean) {
-        targetEl.textContent = "Цель не указана";
-        hintEl.innerHTML = "Примеры:<br>?10565740 · ?list/12345 · ?gauntlet/1/3<br>?daily · ?weekly · ?event · ?daily/ID/номер";
-        openBtn.style.display = "none";
-        copyBtn.style.display = "none";
+        levelTitle.textContent = "GDLINK";
+        levelAuthor.textContent = "ДОБАВЬ ID УРОВНЯ (?10565740)";
+        levelAuthor.removeAttribute("href");
+        playBtn.style.display = "none";
+        copyLinkBtn.style.display = "none";
+        playCaption.textContent = "Примеры: ?10565740 · ?list/1 · ?gauntlet/1/3 · ?daily";
         return;
       }
 
       const parts = clean.toLowerCase().split(/[\/=:-]+/).filter(Boolean);
-      let label = clean;
       let previewLevelID = null;
       let previewGauntletID = null;
       let previewGauntletSlot = null;
-      let prefixTag = "";
+      let copyableID = null;
 
       if (/^\d+$/.test(parts[0])) {
-        label = "Уровень #" + parts[0];
         previewLevelID = parts[0];
+        copyableID = parts[0];
+        levelTitle.textContent = "LEVEL #" + parts[0];
       } else if (parts[0] === "level" && parts[1]) {
-        label = "Уровень #" + parts[1];
         previewLevelID = parts[1];
+        copyableID = parts[1];
+        levelTitle.textContent = "LEVEL #" + parts[1];
       } else if (parts[0] === "list" && parts[1]) {
-        label = "Лист #" + parts[1];
+        copyableID = parts[1];
+        tagPill.textContent = "LEVEL LIST";
+        tagPill.classList.add("visible");
+        levelTitle.textContent = "LIST #" + parts[1];
+        levelAuthor.textContent = "ОТКРЫТЬ ЛИСТ В GEOMETRY DASH";
+        levelAuthor.removeAttribute("href");
+        diffLabel.textContent = "LIST";
       } else if (parts[0] === "gauntlet" && parts[1]) {
         previewGauntletID = parseInt(parts[1], 10);
+        tagPill.textContent = "GAUNTLET #" + parts[1];
+        tagPill.classList.add("visible");
         if (parts[2]) {
           previewGauntletSlot = parseInt(parts[2], 10);
-          label = "Гаунтлет #" + parts[1] + " · Уровень " + parts[2];
+          levelTitle.textContent = "GAUNTLET #" + parts[1] + " · #" + parts[2];
         } else {
-          label = "Гаунтлет #" + parts[1];
+          levelTitle.textContent = "GAUNTLET #" + parts[1];
         }
-      } else if (parts[0] === "daily") {
-        prefixTag = "Daily";
+      } else if (parts[0] === "daily" || parts[0] === "weekly" || parts[0] === "event") {
+        const labelUpper = parts[0].toUpperCase();
+        tagPill.textContent = parts[2] ? (labelUpper + " #" + parts[2]) : (parts[1] ? (labelUpper + " #" + parts[1]) : ("CURRENT " + labelUpper));
+        tagPill.classList.add("visible");
+        levelTitle.textContent = tagPill.textContent;
         if (parts[2]) {
-          label = "Daily #" + parts[2];
           previewLevelID = parts[1];
-        } else if (parts[1]) {
-          label = "Daily #" + parts[1];
-        } else {
-          label = "Текущий Daily";
-          previewLevelID = "daily";
+          copyableID = parts[1];
+        } else if (!parts[1] && (parts[0] === "daily" || parts[0] === "weekly")) {
+          previewLevelID = parts[0];
         }
-      } else if (parts[0] === "weekly") {
-        prefixTag = "Weekly";
-        if (parts[2]) {
-          label = "Weekly #" + parts[2];
-          previewLevelID = parts[1];
-        } else if (parts[1]) {
-          label = "Weekly #" + parts[1];
-        } else {
-          label = "Текущий Weekly";
-          previewLevelID = "weekly";
-        }
-      } else if (parts[0] === "event") {
-        prefixTag = "Event";
-        if (parts[2]) {
-          label = "Event #" + parts[2];
-          previewLevelID = parts[1];
-        } else if (parts[1]) {
-          label = "Event #" + parts[1];
-        } else {
-          label = "Текущий Event";
-        }
-      }
-
-      targetEl.textContent = label;
-
-      function addBadge(text, cls) {
-        const b = document.createElement("span");
-        b.className = "badge" + (cls ? " " + cls : "");
-        b.textContent = text;
-        badgesEl.appendChild(b);
-      }
-
-      function renderLevelPreview(d, extraPrefix) {
-        if (!d || !d.name) return;
-        const titlePrefix = extraPrefix ? (extraPrefix + " · ") : "";
-        targetEl.textContent = d.name;
-        document.title = d.name + " — GDLink";
-        authorEl.textContent = titlePrefix + "by " + (d.author || "Unknown") + "  ·  ID: " + d.id;
-
-        badgesEl.innerHTML = "";
-        if (d.difficulty) addBadge(d.difficulty, "diff");
-        if (d.stars > 0) {
-          const icon = d.length === "Plat." ? "🌙" : "⭐";
-          addBadge(d.stars + " " + icon, "star");
-        }
-        const tier = d.mythic ? "Mythic" : d.legendary ? "Legendary" : d.epic ? "Epic" : d.featured ? "Featured" : "";
-        if (tier) addBadge(tier, "tier");
-        if (d.length) addBadge(d.length, "");
-        if (d.coins > 0) addBadge("🪙".repeat(Math.min(d.coins, 3)), "");
-
-        const songText = d.songName ? ("🎵 " + d.songName + (d.songAuthor ? " — " + d.songAuthor : "")) : "";
-        metaSongEl.textContent = songText;
-
-        const dl = typeof d.downloads === "number" ? d.downloads.toLocaleString("ru-RU") : d.downloads;
-        const lk = typeof d.likes === "number" ? d.likes.toLocaleString("ru-RU") : d.likes;
-        metaStatsEl.textContent = (dl ? "⬇️ " + dl : "") + (lk ? "   👍 " + lk : "");
-
-        if (d.description && d.description !== "(No description provided)") {
-          descEl.textContent = d.description;
-          descEl.style.display = "block";
-        }
-        previewEl.classList.add("visible");
-      }
-
-      // Fetch preview from Colon's GDBrowser API
-      if (previewLevelID) {
-        authorEl.textContent = "Загрузка предпросмотра...";
-        fetch("https://gdbrowser.com/api/level/" + encodeURIComponent(previewLevelID))
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data) => {
-            if (data && data.name) {
-              renderLevelPreview(data, prefixTag);
-            } else {
-              authorEl.textContent = "";
-            }
-          })
-          .catch(() => { authorEl.textContent = ""; });
-      } else if (previewGauntletID) {
-        authorEl.textContent = "Загрузка гаунтлета...";
-        fetch("https://gdbrowser.com/api/gauntlets")
-          .then((r) => (r.ok ? r.json() : null))
-          .then((list) => {
-            if (!Array.isArray(list)) { authorEl.textContent = ""; return; }
-            const g = list.find((item) => item.id === previewGauntletID);
-            if (!g) { authorEl.textContent = ""; return; }
-            const gName = g.name + " Gauntlet";
-            if (previewGauntletSlot && Array.isArray(g.levels)) {
-              const targetId = (previewGauntletSlot >= 1 && previewGauntletSlot <= g.levels.length)
-                ? g.levels[previewGauntletSlot - 1]
-                : (g.levels.includes(String(previewGauntletSlot)) ? String(previewGauntletSlot) : null);
-              if (targetId) {
-                fetch("https://gdbrowser.com/api/level/" + encodeURIComponent(targetId))
-                  .then((r) => (r.ok ? r.json() : null))
-                  .then((lvl) => {
-                    if (lvl && lvl.name) {
-                      renderLevelPreview(lvl, gName + " (#" + previewGauntletSlot + ")");
-                    } else {
-                      targetEl.textContent = gName;
-                      authorEl.textContent = "Уровень #" + previewGauntletSlot;
-                    }
-                  })
-                  .catch(() => { targetEl.textContent = gName; authorEl.textContent = ""; });
-                return;
-              }
-            }
-            targetEl.textContent = gName;
-            document.title = gName + " — GDLink";
-            authorEl.textContent = "Гаунтлет #" + g.id + " · 5 уровней";
-          })
-          .catch(() => { authorEl.textContent = ""; });
       }
 
       const uri = "gdlink://" + clean;
       const geodeUri = "geode-launcher://main";
-
-      function copyText(text) {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
-        }
-        return Promise.resolve(fallbackCopy(text));
-      }
 
       function fallbackCopy(text) {
         const ta = document.createElement("textarea");
@@ -328,29 +628,232 @@
         document.body.removeChild(ta);
       }
 
-      if (isAndroid) {
-        hintEl.textContent = "Нажми кнопку ниже — ссылка скопируется и сразу откроется Geode (уровень откроется сам).";
-        openBtn.textContent = "Открыть в Geode (GD)";
-        openBtn.href = geodeUri;
-        openBtn.addEventListener("click", (e) => {
-          e.preventDefault();
-          copyText(uri).finally(() => {
-            statusEl.textContent = "Скопировано (" + uri + ")! Открываем Geode...";
-            window.location.href = geodeUri;
-          });
-        });
-      } else {
-        openBtn.href = uri;
-        setTimeout(() => {
-          window.location.href = uri;
-        }, 150);
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+        }
+        fallbackCopy(text);
+        return Promise.resolve();
       }
 
-      copyBtn.addEventListener("click", () => {
-        copyText(uri).then(() => {
-          statusEl.textContent = "Скопировано: " + uri;
+      // Wire up giant Play button
+      if (isAndroid) {
+        playBtn.href = geodeUri;
+        playCaption.textContent = "Нажми Play — откроется в Geode";
+        playBtn.addEventListener("click", () => {
+          // Copy synchronously during user gesture so native geode-launcher://main opens cleanly!
+          fallbackCopy(uri);
+          playCaption.textContent = "Скопировано! Запускаем Geode...";
+        });
+      } else {
+        playBtn.href = uri;
+        playCaption.textContent = "Нажми Play, чтобы открыть в GD";
+        playBtn.addEventListener("click", () => {
+          playCaption.textContent = "Открываем в Geometry Dash...";
+        });
+      }
+
+      function enableCopyID(id) {
+        if (!id) return;
+        copyableID = String(id);
+        copyIdBtn.style.display = "inline-block";
+        copyIdBtn.textContent = "ID: " + copyableID;
+      }
+      if (copyableID) enableCopyID(copyableID);
+
+      copyIdBtn.addEventListener("click", () => {
+        if (!copyableID) return;
+        copyText(copyableID).then(() => {
+          playCaption.textContent = "ID " + copyableID + " скопирован!";
         });
       });
+
+      copyLinkBtn.addEventListener("click", () => {
+        copyText(location.href).then(() => {
+          playCaption.textContent = "Ссылка скопирована!";
+        });
+      });
+
+      descClose.addEventListener("click", () => descModal.classList.remove("open"));
+      descModal.addEventListener("click", (e) => {
+        if (e.target === descModal) descModal.classList.remove("open");
+      });
+      infoBtn.addEventListener("click", () => descModal.classList.add("open"));
+
+      const DIFF_MAP = {
+        "auto": "assets/diff_auto.png",
+        "easy": "assets/diff_easy.png",
+        "normal": "assets/diff_normal.png",
+        "hard": "assets/diff_hard.png",
+        "harder": "assets/diff_harder.png",
+        "insane": "assets/diff_insane.png",
+        "easy demon": "assets/diff_easy_demon.png",
+        "medium demon": "assets/diff_medium_demon.png",
+        "hard demon": "assets/diff_hard_demon.png",
+        "insane demon": "assets/diff_insane_demon.png",
+        "extreme demon": "assets/diff_extreme_demon.png",
+      };
+
+      const ORBS_TABLE = { 2: 50, 3: 75, 4: 125, 5: 175, 6: 225, 7: 275, 8: 350, 9: 425, 10: 500 };
+
+      function renderLevel(d, customTag) {
+        if (!d || !d.name) return;
+        document.title = d.name + " — GDLink";
+        levelTitle.textContent = d.name.toUpperCase();
+        const author = d.author || "Unknown";
+        levelAuthor.textContent = "BY " + author.toUpperCase();
+        levelAuthor.href = "https://gdbrowser.com/u/" + encodeURIComponent(author);
+        enableCopyID(d.id);
+
+        if (customTag) {
+          tagPill.textContent = customTag;
+          tagPill.classList.add("visible");
+        }
+
+        // Difficulty face + glow ring
+        const diffStr = (d.difficulty || "N/A").toLowerCase();
+        diffFace.src = DIFF_MAP[diffStr] || "assets/diff_na.png";
+        diffLabel.textContent = (d.difficulty || "N/A").toUpperCase();
+
+        if (d.mythic) {
+          diffRing.src = "assets/ring_mythic.png";
+          diffRing.classList.add("visible");
+        } else if (d.legendary) {
+          diffRing.src = "assets/ring_legendary.png";
+          diffRing.classList.add("visible");
+        } else if (d.epic) {
+          diffRing.src = "assets/ring_epic.png";
+          diffRing.classList.add("visible");
+        } else if (d.featured) {
+          diffRing.src = "assets/ring_featured.png";
+          diffRing.classList.add("visible");
+        }
+
+        // Stars / Moons
+        if (d.stars > 0) {
+          starsCount.textContent = d.stars;
+          starsIcon.src = d.length === "Plat." ? "assets/icon_moon.png" : "assets/icon_star.png";
+          starsRow.style.display = "flex";
+        }
+
+        // Coins
+        coinsRow.innerHTML = "";
+        if (d.coins > 0) {
+          for (let i = 0; i < Math.min(d.coins, 3); i++) {
+            const img = document.createElement("img");
+            img.src = "assets/coin_silver.png";
+            if (!d.verifiedCoins) img.classList.add("unverified");
+            coinsRow.appendChild(img);
+          }
+        }
+
+        // Compact left details (like BetterInfo in screenshot)
+        const lines = [];
+        if (d.id) lines.push("ID: <b>" + d.id + "</b>");
+        if (d.objects) lines.push("OBJECTS: <b>" + Number(d.objects).toLocaleString("en-US") + "</b>");
+        if (d.gameVersion) lines.push("VERSION: <b>" + d.gameVersion + "</b>");
+        if (d.copiedID && d.copiedID !== "0") lines.push("ORIGINAL: <b>" + d.copiedID + "</b>");
+        if (lines.length) {
+          miniDetails.innerHTML = lines.join("<br>");
+          miniDetails.style.display = "block";
+        }
+
+        // Right stats
+        if (d.downloads !== undefined) {
+          document.getElementById("val-downloads").textContent = Number(d.downloads).toLocaleString("en-US");
+          document.getElementById("stat-downloads").style.display = "flex";
+        }
+        if (d.likes !== undefined) {
+          document.getElementById("val-likes").textContent = Number(d.likes).toLocaleString("en-US");
+          if (Number(d.likes) < 0) document.getElementById("icon-likes").src = "assets/icon_dislikes.png";
+          document.getElementById("stat-likes").style.display = "flex";
+        }
+        if (d.length) {
+          document.getElementById("val-length").textContent = d.length.toUpperCase();
+          document.getElementById("stat-length").style.display = "flex";
+        }
+        const orbs = ORBS_TABLE[d.stars] || 0;
+        if (orbs > 0) {
+          document.getElementById("val-orbs").textContent = orbs;
+          document.getElementById("stat-orbs").style.display = "flex";
+        }
+
+        // Description popup button
+        if (d.description && d.description !== "(No description provided)") {
+          descText.textContent = d.description;
+          infoBtn.classList.add("visible");
+        }
+
+        // Song Box + Newgrounds Link
+        if (d.songName) {
+          songTitle.textContent = d.songName;
+          songAuthor.textContent = "BY: " + (d.songAuthor || "Unknown");
+          const metaParts = [];
+          const songID = d.customSong || d.songID;
+          const isCustomNG = d.customSong && Number(d.customSong) > 0 && !d.officialSong;
+          if (isCustomNG) {
+            ngBtn.href = "https://www.newgrounds.com/audio/listen/" + encodeURIComponent(songID);
+            ngBtn.textContent = "NEWGROUNDS";
+            ngBtn.style.display = "inline-block";
+            metaParts.push("SONGID: " + songID);
+            if (d.songSize) metaParts.push("SIZE: " + d.songSize);
+          } else {
+            ngBtn.style.display = "none";
+            metaParts.push("OFFICIAL GD SONG");
+          }
+          songMeta.innerHTML = metaParts.map((m) => "<span>" + m + "</span>").join("");
+          songBox.classList.add("visible");
+        }
+      }
+
+      if (previewLevelID) {
+        levelAuthor.textContent = "LOADING...";
+        fetch("https://gdbrowser.com/api/level/" + encodeURIComponent(previewLevelID))
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && data.name) {
+              renderLevel(data);
+            } else {
+              levelAuthor.textContent = "";
+            }
+          })
+          .catch(() => { levelAuthor.textContent = ""; });
+      } else if (previewGauntletID) {
+        levelAuthor.textContent = "LOADING GAUNTLET...";
+        fetch("https://gdbrowser.com/api/gauntlets")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((list) => {
+            if (!Array.isArray(list)) { levelAuthor.textContent = ""; return; }
+            const g = list.find((item) => item.id === previewGauntletID);
+            if (!g) { levelAuthor.textContent = ""; return; }
+            const gName = (g.name + " GAUNTLET").toUpperCase();
+            if (previewGauntletSlot && Array.isArray(g.levels)) {
+              const targetId = (previewGauntletSlot >= 1 && previewGauntletSlot <= g.levels.length)
+                ? g.levels[previewGauntletSlot - 1]
+                : (g.levels.includes(String(previewGauntletSlot)) ? String(previewGauntletSlot) : null);
+              if (targetId) {
+                fetch("https://gdbrowser.com/api/level/" + encodeURIComponent(targetId))
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((lvl) => {
+                    if (lvl && lvl.name) {
+                      renderLevel(lvl, gName + " · LEVEL " + previewGauntletSlot);
+                    } else {
+                      levelTitle.textContent = gName;
+                      levelAuthor.textContent = "LEVEL #" + previewGauntletSlot;
+                    }
+                  })
+                  .catch(() => { levelTitle.textContent = gName; levelAuthor.textContent = ""; });
+                return;
+              }
+            }
+            levelTitle.textContent = gName;
+            document.title = gName + " — GDLink";
+            levelAuthor.textContent = "5 LEVELS";
+            levelAuthor.removeAttribute("href");
+            diffLabel.textContent = "GAUNTLET";
+          })
+          .catch(() => { levelAuthor.textContent = ""; });
+      }
     })();
   </script>
 </body>
