@@ -11,24 +11,94 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: #121524;
+      background: radial-gradient(circle at top, #1f2747 0%, #101321 70%);
       color: #f4f7ff;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       padding: 20px;
     }
     .card {
       width: 100%;
-      max-width: 440px;
+      max-width: 460px;
       background: #1b2038;
       border: 3px solid #73d8ff;
       border-radius: 18px;
-      padding: 28px 24px;
+      padding: 26px 22px;
       text-align: center;
-      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 16px 44px rgba(0, 0, 0, 0.5);
     }
-    h1 { font-size: 22px; margin-bottom: 10px; color: #ffea05; }
-    .target { font-size: 26px; font-weight: 800; color: #73d8ff; margin: 12px 0 18px; word-break: break-word; }
-    .hint { font-size: 14px; color: #b9c4e0; margin-bottom: 22px; line-height: 1.45; }
+    .brand {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #ffea05;
+      margin-bottom: 8px;
+    }
+    .target {
+      font-size: 26px;
+      font-weight: 800;
+      color: #73d8ff;
+      margin-bottom: 6px;
+      word-break: break-word;
+    }
+    .author {
+      font-size: 14px;
+      color: #c8d2ec;
+      margin-bottom: 14px;
+      min-height: 18px;
+    }
+    .preview {
+      display: none;
+      background: #13172a;
+      border: 2px solid #2f3b66;
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 18px;
+      text-align: left;
+    }
+    .preview.visible { display: block; }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 10px;
+    }
+    .badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: #252f52;
+      color: #f4f7ff;
+      border: 1px solid #3c4d85;
+    }
+    .badge.star { background: #3b3314; color: #ffea05; border-color: #8c771a; }
+    .badge.tier { background: #3d1620; color: #ff7a8a; border-color: #a6283b; }
+    .badge.diff { background: #163047; color: #73d8ff; border-color: #2e7ca8; }
+    .meta-row {
+      font-size: 13px;
+      color: #b9c4e0;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+    .desc {
+      font-size: 12px;
+      color: #93a1c6;
+      margin-top: 8px;
+      line-height: 1.4;
+      border-top: 1px solid #263054;
+      padding-top: 8px;
+      word-break: break-word;
+    }
+    .hint {
+      font-size: 13px;
+      color: #b9c4e0;
+      margin-bottom: 18px;
+      line-height: 1.45;
+    }
     .btn {
       display: block;
       width: 100%;
@@ -43,27 +113,44 @@
     }
     .btn-open { background: #eb1717; color: #fff; }
     .btn-copy { background: #262e4d; color: #ffea05; }
-    .status { font-size: 13px; color: #73d8ff; min-height: 18px; margin-top: 6px; }
+    .status { font-size: 13px; color: #73d8ff; min-height: 18px; margin-top: 8px; line-height: 1.4; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>GDLink</h1>
+    <div class="brand">GDLink</div>
     <div class="target" id="target">...</div>
+    <div class="author" id="author"></div>
+
+    <div class="preview" id="preview">
+      <div class="badges" id="badges"></div>
+      <div class="meta-row" id="meta-song"></div>
+      <div class="meta-row" id="meta-stats"></div>
+      <div class="desc" id="desc" style="display:none;"></div>
+    </div>
+
     <p class="hint" id="hint">Открываем в Geometry Dash...</p>
     <a class="btn btn-open" id="open-btn" href="#">Открыть в Geometry Dash</a>
     <button class="btn btn-copy" id="copy-btn" type="button">Скопировать ссылку</button>
     <div class="status" id="status"></div>
   </div>
+
   <script>
     (function () {
       const raw = decodeURIComponent((location.search || location.hash || "").replace(/^[?#]/, "")).trim();
       const clean = raw.replace(/^\/+|\/+$/g, "").replace(/[^a-zA-Z0-9/_=:.-]/g, "");
       const targetEl = document.getElementById("target");
+      const authorEl = document.getElementById("author");
+      const previewEl = document.getElementById("preview");
+      const badgesEl = document.getElementById("badges");
+      const metaSongEl = document.getElementById("meta-song");
+      const metaStatsEl = document.getElementById("meta-stats");
+      const descEl = document.getElementById("desc");
       const hintEl = document.getElementById("hint");
       const openBtn = document.getElementById("open-btn");
       const copyBtn = document.getElementById("copy-btn");
       const statusEl = document.getElementById("status");
+      const isAndroid = /android/i.test(navigator.userAgent || "");
 
       if (!clean) {
         targetEl.textContent = "Цель не указана";
@@ -75,35 +162,195 @@
 
       const parts = clean.toLowerCase().split(/[\/=:-]+/).filter(Boolean);
       let label = clean;
+      let previewLevelID = null;
+      let previewGauntletID = null;
+      let previewGauntletSlot = null;
+      let prefixTag = "";
+
       if (/^\d+$/.test(parts[0])) {
         label = "Уровень #" + parts[0];
+        previewLevelID = parts[0];
       } else if (parts[0] === "level" && parts[1]) {
         label = "Уровень #" + parts[1];
+        previewLevelID = parts[1];
       } else if (parts[0] === "list" && parts[1]) {
         label = "Лист #" + parts[1];
       } else if (parts[0] === "gauntlet" && parts[1]) {
-        label = parts[2] ? ("Гаунтлет #" + parts[1] + " · Уровень " + parts[2]) : ("Гаунтлет #" + parts[1]);
+        previewGauntletID = parseInt(parts[1], 10);
+        if (parts[2]) {
+          previewGauntletSlot = parseInt(parts[2], 10);
+          label = "Гаунтлет #" + parts[1] + " · Уровень " + parts[2];
+        } else {
+          label = "Гаунтлет #" + parts[1];
+        }
       } else if (parts[0] === "daily") {
-        label = parts[2] ? ("Daily #" + parts[2]) : (parts[1] ? ("Daily #" + parts[1]) : "Текущий Daily");
+        prefixTag = "Daily";
+        if (parts[2]) {
+          label = "Daily #" + parts[2];
+          previewLevelID = parts[1];
+        } else if (parts[1]) {
+          label = "Daily #" + parts[1];
+        } else {
+          label = "Текущий Daily";
+          previewLevelID = "daily";
+        }
       } else if (parts[0] === "weekly") {
-        label = parts[2] ? ("Weekly #" + parts[2]) : (parts[1] ? ("Weekly #" + parts[1]) : "Текущий Weekly");
+        prefixTag = "Weekly";
+        if (parts[2]) {
+          label = "Weekly #" + parts[2];
+          previewLevelID = parts[1];
+        } else if (parts[1]) {
+          label = "Weekly #" + parts[1];
+        } else {
+          label = "Текущий Weekly";
+          previewLevelID = "weekly";
+        }
       } else if (parts[0] === "event") {
-        label = parts[2] ? ("Event #" + parts[2]) : (parts[1] ? ("Event #" + parts[1]) : "Текущий Event");
+        prefixTag = "Event";
+        if (parts[2]) {
+          label = "Event #" + parts[2];
+          previewLevelID = parts[1];
+        } else if (parts[1]) {
+          label = "Event #" + parts[1];
+        } else {
+          label = "Текущий Event";
+        }
+      }
+
+      targetEl.textContent = label;
+
+      function addBadge(text, cls) {
+        const b = document.createElement("span");
+        b.className = "badge" + (cls ? " " + cls : "");
+        b.textContent = text;
+        badgesEl.appendChild(b);
+      }
+
+      function renderLevelPreview(d, extraPrefix) {
+        if (!d || !d.name) return;
+        const titlePrefix = extraPrefix ? (extraPrefix + " · ") : "";
+        targetEl.textContent = d.name;
+        document.title = d.name + " — GDLink";
+        authorEl.textContent = titlePrefix + "by " + (d.author || "Unknown") + "  ·  ID: " + d.id;
+
+        badgesEl.innerHTML = "";
+        if (d.difficulty) addBadge(d.difficulty, "diff");
+        if (d.stars > 0) {
+          const icon = d.length === "Plat." ? "🌙" : "⭐";
+          addBadge(d.stars + " " + icon, "star");
+        }
+        const tier = d.mythic ? "Mythic" : d.legendary ? "Legendary" : d.epic ? "Epic" : d.featured ? "Featured" : "";
+        if (tier) addBadge(tier, "tier");
+        if (d.length) addBadge(d.length, "");
+        if (d.coins > 0) addBadge("🪙".repeat(Math.min(d.coins, 3)), "");
+
+        const songText = d.songName ? ("🎵 " + d.songName + (d.songAuthor ? " — " + d.songAuthor : "")) : "";
+        metaSongEl.textContent = songText;
+
+        const dl = typeof d.downloads === "number" ? d.downloads.toLocaleString("ru-RU") : d.downloads;
+        const lk = typeof d.likes === "number" ? d.likes.toLocaleString("ru-RU") : d.likes;
+        metaStatsEl.textContent = (dl ? "⬇️ " + dl : "") + (lk ? "   👍 " + lk : "");
+
+        if (d.description && d.description !== "(No description provided)") {
+          descEl.textContent = d.description;
+          descEl.style.display = "block";
+        }
+        previewEl.classList.add("visible");
+      }
+
+      // Fetch preview from Colon's GDBrowser API
+      if (previewLevelID) {
+        authorEl.textContent = "Загрузка предпросмотра...";
+        fetch("https://gdbrowser.com/api/level/" + encodeURIComponent(previewLevelID))
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data && data.name) {
+              renderLevelPreview(data, prefixTag);
+            } else {
+              authorEl.textContent = "";
+            }
+          })
+          .catch(() => { authorEl.textContent = ""; });
+      } else if (previewGauntletID) {
+        authorEl.textContent = "Загрузка гаунтлета...";
+        fetch("https://gdbrowser.com/api/gauntlets")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((list) => {
+            if (!Array.isArray(list)) { authorEl.textContent = ""; return; }
+            const g = list.find((item) => item.id === previewGauntletID);
+            if (!g) { authorEl.textContent = ""; return; }
+            const gName = g.name + " Gauntlet";
+            if (previewGauntletSlot && Array.isArray(g.levels)) {
+              const targetId = (previewGauntletSlot >= 1 && previewGauntletSlot <= g.levels.length)
+                ? g.levels[previewGauntletSlot - 1]
+                : (g.levels.includes(String(previewGauntletSlot)) ? String(previewGauntletSlot) : null);
+              if (targetId) {
+                fetch("https://gdbrowser.com/api/level/" + encodeURIComponent(targetId))
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((lvl) => {
+                    if (lvl && lvl.name) {
+                      renderLevelPreview(lvl, gName + " (#" + previewGauntletSlot + ")");
+                    } else {
+                      targetEl.textContent = gName;
+                      authorEl.textContent = "Уровень #" + previewGauntletSlot;
+                    }
+                  })
+                  .catch(() => { targetEl.textContent = gName; authorEl.textContent = ""; });
+                return;
+              }
+            }
+            targetEl.textContent = gName;
+            document.title = gName + " — GDLink";
+            authorEl.textContent = "Гаунтлет #" + g.id + " · 5 уровней";
+          })
+          .catch(() => { authorEl.textContent = ""; });
       }
 
       const uri = "gdlink://" + clean;
-      targetEl.textContent = label;
-      openBtn.href = uri;
+      const geodeIntent = "intent:#Intent;package=com.geode.launcher;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end";
+
+      function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          return navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+        }
+        return Promise.resolve(fallbackCopy(text));
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        try { document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta);
+      }
+
+      if (isAndroid) {
+        hintEl.textContent = "Нажми кнопку ниже — ссылка скопируется и откроется Geode (уровень откроется сам).";
+        openBtn.textContent = "Открыть в Geode (GD)";
+        openBtn.href = geodeIntent;
+        openBtn.addEventListener("click", (e) => {
+          e.preventDefault();
+          copyText(uri).finally(() => {
+            statusEl.textContent = "Скопировано (" + uri + ")! Открываем Geode... Если встроенный браузер Telegram не пускает — просто переключись в Geode.";
+            window.location.href = geodeIntent;
+          });
+        });
+      } else {
+        openBtn.href = uri;
+        setTimeout(() => {
+          window.location.href = uri;
+        }, 150);
+      }
 
       copyBtn.addEventListener("click", () => {
-        navigator.clipboard.writeText(uri).then(() => {
+        copyText(uri).then(() => {
           statusEl.textContent = "Скопировано: " + uri;
         });
       });
-
-      setTimeout(() => {
-        window.location.href = uri;
-      }, 150);
     })();
   </script>
 </body>
