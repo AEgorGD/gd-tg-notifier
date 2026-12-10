@@ -307,7 +307,7 @@
       }
 
       const uri = "gdlink://" + clean;
-      const geodeIntent = "intent:#Intent;package=com.geode.launcher;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end";
+      const geodeUri = "geode-launcher://main";
 
       function copyText(text) {
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -329,14 +329,14 @@
       }
 
       if (isAndroid) {
-        hintEl.textContent = "Нажми кнопку ниже — ссылка скопируется и откроется Geode (уровень откроется сам).";
+        hintEl.textContent = "Нажми кнопку ниже — ссылка скопируется и сразу откроется Geode (уровень откроется сам).";
         openBtn.textContent = "Открыть в Geode (GD)";
-        openBtn.href = geodeIntent;
+        openBtn.href = geodeUri;
         openBtn.addEventListener("click", (e) => {
           e.preventDefault();
           copyText(uri).finally(() => {
-            statusEl.textContent = "Скопировано (" + uri + ")! Открываем Geode... Если встроенный браузер Telegram не пускает — просто переключись в Geode.";
-            window.location.href = geodeIntent;
+            statusEl.textContent = "Скопировано (" + uri + ")! Открываем Geode...";
+            window.location.href = geodeUri;
           });
         });
       } else {
