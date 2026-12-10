@@ -28,6 +28,18 @@
       justify-content: center;
       padding: 20px 18px 28px;
       min-height: 100vh;
+      transition: background 0.25s ease;
+    }
+
+    /* Authentic GD background themes */
+    body.theme-dark {
+      background: linear-gradient(180deg, #2c2c2c 0%, #1f1f1f 55%, #151515 100%);
+    }
+    body.theme-dark .corner {
+      filter: grayscale(1) brightness(1.08);
+    }
+    body.theme-event {
+      background: linear-gradient(180deg, #6b1099 0%, #4e0a73 55%, #32064d 100%);
     }
 
     /* Authentic GD corner stairs (all 4 corners) */
@@ -127,6 +139,46 @@
       font-size: clamp(30px, 5vw, 48px);
       line-height: 1.05;
       word-break: break-word;
+    }
+    .title-suffix {
+      font-size: clamp(22px, 3.2vw, 34px);
+      line-height: 1.05;
+      display: none;
+    }
+    .title-suffix.visible { display: inline-block; }
+    .diff-face.gauntlet-icon {
+      width: 112px;
+      height: 112px;
+    }
+    .gauntlet-levels {
+      display: none;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+      max-width: 260px;
+    }
+    .gauntlet-levels.visible { display: flex; }
+    .g-lvl-link {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 11px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.42);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      text-decoration: none;
+      font-size: 15px;
+      text-shadow: 1px 1px 0 #000;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .g-lvl-link:hover {
+      transform: scale(1.03);
+      border-color: #ffdf2e;
+    }
+    .g-lvl-num {
+      color: #ffdf2e;
+      min-width: 18px;
     }
     .level-author {
       font-size: clamp(19px, 2.8vw, 28px);
@@ -461,6 +513,7 @@
           <img src="assets/icon_info.png" alt="Info" />
         </button>
         <h1 class="level-title gd-text" id="level-title">GDLink</h1>
+        <span class="title-suffix gd-text gd-gold" id="title-suffix"></span>
       </div>
       <a class="level-author gd-text gd-gold" id="level-author" href="#" target="_blank" rel="noopener"></a>
     </header>
@@ -511,6 +564,7 @@
           <img src="assets/icon_orbs.png" alt="Orbs" />
           <span id="val-orbs">0</span>
         </div>
+        <div class="gauntlet-levels" id="gauntlet-levels"></div>
       </div>
     </section>
 
@@ -544,7 +598,9 @@
       const tagPill = document.getElementById("tag-pill");
       const infoBtn = document.getElementById("info-btn");
       const levelTitle = document.getElementById("level-title");
+      const titleSuffix = document.getElementById("title-suffix");
       const levelAuthor = document.getElementById("level-author");
+      const gauntletLevelsEl = document.getElementById("gauntlet-levels");
       const diffRing = document.getElementById("diff-ring");
       const diffFace = document.getElementById("diff-face");
       const diffLabel = document.getElementById("diff-label");
@@ -581,6 +637,7 @@
       let previewGauntletID = null;
       let previewGauntletSlot = null;
       let copyableID = null;
+      let timedSuffix = "";
 
       if (/^\d+$/.test(parts[0])) {
         previewLevelID = parts[0];
@@ -599,20 +656,26 @@
         levelAuthor.removeAttribute("href");
         diffLabel.textContent = "LIST";
       } else if (parts[0] === "gauntlet" && parts[1]) {
+        document.body.classList.add("theme-dark");
         previewGauntletID = parseInt(parts[1], 10);
-        tagPill.textContent = "GAUNTLET #" + parts[1];
-        tagPill.classList.add("visible");
         if (parts[2]) {
           previewGauntletSlot = parseInt(parts[2], 10);
           levelTitle.textContent = "GAUNTLET #" + parts[1] + " · #" + parts[2];
         } else {
           levelTitle.textContent = "GAUNTLET #" + parts[1];
+          diffFace.src = "assets/gauntlets/g_" + previewGauntletID + ".png";
+          diffFace.classList.add("gauntlet-icon");
+          diffLabel.style.display = "none";
         }
       } else if (parts[0] === "daily" || parts[0] === "weekly" || parts[0] === "event") {
-        const labelUpper = parts[0].toUpperCase();
-        tagPill.textContent = parts[2] ? (labelUpper + " #" + parts[2]) : (parts[1] ? (labelUpper + " #" + parts[1]) : ("CURRENT " + labelUpper));
-        tagPill.classList.add("visible");
-        levelTitle.textContent = tagPill.textContent;
+        if (parts[0] === "weekly") document.body.classList.add("theme-dark");
+        if (parts[0] === "event") document.body.classList.add("theme-event");
+        timedSuffix = parts[0] === "daily" ? "(DAILY)" : parts[0] === "weekly" ? "(WEEKLY)" : "(EVENT)";
+        titleSuffix.textContent = timedSuffix;
+        titleSuffix.classList.add("visible");
+        levelTitle.textContent = parts[2]
+          ? (parts[0].toUpperCase() + " #" + parts[2])
+          : (parts[1] ? (parts[0].toUpperCase() + " #" + parts[1]) : ("CURRENT " + parts[0].toUpperCase()));
         if (parts[2]) {
           previewLevelID = parts[1];
           copyableID = parts[1];
@@ -689,12 +752,12 @@
       infoBtn.addEventListener("click", () => descModal.classList.add("open"));
 
       const DIFF_MAP = {
-        "auto": "assets/diff_auto.png",
-        "easy": "assets/diff_easy.png",
-        "normal": "assets/diff_normal.png",
-        "hard": "assets/diff_hard.png",
-        "harder": "assets/diff_harder.png",
-        "insane": "assets/diff_insane.png",
+        "auto": "assets/diff_auto.png?v=2",
+        "easy": "assets/diff_easy.png?v=2",
+        "normal": "assets/diff_normal.png?v=2",
+        "hard": "assets/diff_hard.png?v=2",
+        "harder": "assets/diff_harder.png?v=2",
+        "insane": "assets/diff_insane.png?v=2",
         "easy demon": "assets/diff_easy_demon.png?v=2",
         "medium demon": "assets/diff_medium_demon.png?v=2",
         "hard demon": "assets/diff_hard_demon.png?v=2",
@@ -714,8 +777,11 @@
         enableCopyID(d.id);
 
         if (customTag) {
-          tagPill.textContent = customTag;
-          tagPill.classList.add("visible");
+          titleSuffix.textContent = "(" + customTag + ")";
+          titleSuffix.classList.add("visible");
+        } else if (timedSuffix) {
+          titleSuffix.textContent = timedSuffix;
+          titleSuffix.classList.add("visible");
         }
 
         // Difficulty face + Featured / Epic / Legendary / Mythic ring
@@ -849,7 +915,7 @@
                   .then((r) => (r.ok ? r.json() : null))
                   .then((lvl) => {
                     if (lvl && lvl.name) {
-                      renderLevel(lvl, gName + " · LEVEL " + previewGauntletSlot);
+                      renderLevel(lvl, gName);
                     } else {
                       levelTitle.textContent = gName;
                       levelAuthor.textContent = "LEVEL #" + previewGauntletSlot;
@@ -861,9 +927,33 @@
             }
             levelTitle.textContent = gName;
             document.title = gName + " — GDLink";
-            levelAuthor.textContent = "5 LEVELS";
+            levelAuthor.textContent = "GAUNTLET #" + g.id + " · 5 LEVELS";
             levelAuthor.removeAttribute("href");
-            diffLabel.textContent = "GAUNTLET";
+            diffFace.src = "assets/gauntlets/g_" + g.id + ".png";
+            diffFace.classList.add("gauntlet-icon");
+            diffLabel.style.display = "none";
+
+            // Render clickable list of the 5 gauntlet levels
+            if (Array.isArray(g.levels) && g.levels.length > 0) {
+              gauntletLevelsEl.innerHTML = "";
+              gauntletLevelsEl.classList.add("visible");
+              g.levels.forEach((lid, idx) => {
+                const a = document.createElement("a");
+                a.className = "g-lvl-link";
+                a.href = "?gauntlet/" + g.id + "/" + (idx + 1);
+                a.innerHTML = '<span class="g-lvl-num">' + (idx + 1) + '.</span><span id="glvl-' + idx + '">Level #' + lid + '</span>';
+                gauntletLevelsEl.appendChild(a);
+                fetch("https://gdbrowser.com/api/level/" + encodeURIComponent(lid))
+                  .then((r) => (r.ok ? r.json() : null))
+                  .then((lvl) => {
+                    const span = document.getElementById("glvl-" + idx);
+                    if (span && lvl && lvl.name) {
+                      span.textContent = lvl.name + (lvl.stars ? (" (" + lvl.stars + "★)") : "");
+                    }
+                  })
+                  .catch(() => {});
+              });
+            }
           })
           .catch(() => { levelAuthor.textContent = ""; });
       }
