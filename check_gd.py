@@ -1,0 +1,515 @@
+#!/usr/bin/env python3
+"""
+Geometry Dash Daily / Weekly / Event / Gauntlet / Rated Levels Telegram Notifier.
+Designed to run via GitHub Actions on a cron schedule (no VPS required).
+Uses only the Python standard library.
+"""
+
+import argparse
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+GD_BASE = "https://www.boomlings.com/database"
+GD_SECRET = "Wmfd2893gb7"
+STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
+
+GAUNTLET_NAMES = {
+    1: "Fire", 2: "Ice", 3: "Poison", 4: "Shadow", 5: "Lava",
+    6: "Bonus", 7: "Chaos", 8: "Demon", 9: "Time", 10: "Crystal",
+    11: "Magic", 12: "Spike", 13: "Monster", 14: "Doom", 15: "Death",
+    16: "Forest", 17: "Rune", 18: "Force", 19: "Spooky", 20: "Dragon",
+    21: "Water", 22: "Haunted", 23: "Acid", 24: "Witch", 25: "Power",
+    26: "Potion", 27: "Snakes", 28: "Toxic", 29: "Halloween", 30: "Treasure",
+    31: "Ghost", 32: "Spider", 33: "Gem", 34: "Inferno", 35: "Portal",
+    36: "Strange", 37: "Fantasy", 38: "Christmas", 39: "Surprise", 40: "Mystery",
+    41: "Cursed", 42: "Cyborg", 43: "Castle", 44: "Grave", 45: "Temple",
+    46: "Universe", 47: "Discord", 48: "Split", 49: "NCS I", 50: "NCS II",
+    51: "Space", 52: "Cosmos", 53: "Random", 54: "Chance", 55: "Future",
+    56: "Utopia", 57: "Cinema", 58: "Love",
+}
+
+DIFF_NAMES = {
+    10: "Easy", 20: "Normal", 30: "Hard", 40: "Harder", 50: "Insane",
+}
+
+DEMON_NAMES = {
+    3: "Easy Demon", 4: "Medium Demon", 0: "Hard Demon",
+    5: "Insane Demon", 6: "Extreme Demon",
+}
+
+EPIC_TIERS = {
+    1: "Epic",
+    2: "Legendary",
+    3: "Mythic",
+}
+
+
+def gd_post(endpoint: str, params: dict) -> str:
+    payload = {
+        "secret": GD_SECRET,
+        "gameVersion": "22",
+        "binaryVersion": "45",
+        "gdw": "0",
+    }
+    payload.update(params)
+    data = urllib.parse.urlencode(payload).encode("utf-8")
+    req = urllib.request.Request(
+        f"{GD_BASE}/{endpoint}",
+        data=data,
+        headers={
+            "User-Agent": "",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return resp.read().decode("utf-8", errors="replace").strip()
+
+
+def parse_kv(raw: str, sep: str = ":") -> dict:
+    parts = raw.split(sep)
+    out = {}
+    for i in range(0, len(parts) - 1, 2):
+        out[parts[i]] = parts[i + 1]
+    return out
+
+
+def parse_users_section(raw_users: str) -> dict[str, str]:
+    users: dict[str, str] = {}
+    for entry in raw_users.split("|"):
+        if not entry:
+            continue
+        parts = entry.split(":")
+        if len(parts) >= 2:
+            users[parts[0]] = parts[1]
+    return users
+
+
+def parse_level_kv(kv: dict, users: dict[str, str] | None = None) -> dict:
+    stars = int(kv["18"]) if kv.get("18", "").isdigit() else 0
+    is_platformer = kv.get("15") == "5"
+    coins = int(kv["37"]) if kv.get("37", "").isdigit() else 0
+    verified_coins = kv.get("38") == "1"
+    feature_score = int(kv["19"]) if kv.get("19", "").isdigit() else 0
+    epic_val = int(kv["42"]) if kv.get("42", "").isdigit() else 0
+
+    if epic_val in EPIC_TIERS:
+        rate_tier = EPIC_TIERS[epic_val]
+    elif feature_score > 0:
+        rate_tier = "Featured"
+    elif stars > 0:
+        rate_tier = "Star Rate"
+    else:
+        rate_tier = None
+
+    if kv.get("17") == "1":
+        d_type = int(kv.get("43", "0")) if kv.get("43", "").isdigit() else 0
+        difficulty = DEMON_NAMES.get(d_type, "Demon")
+    elif kv.get("25") == "1":
+        difficulty = "Auto"
+    else:
+        num = int(kv.get("9", "0")) if kv.get("9", "").isdigit() else 0
+        difficulty = DIFF_NAMES.get(num, "N/A")
+
+    uid = kv.get("6", "")
+    author = users.get(uid) if (users and uid) else None
+
+    return {
+        "level_id": kv.get("1"),
+        "name": kv.get("2") or "Unknown",
+        "author": author,
+        "stars": stars,
+        "is_platformer": is_platformer,
+        "coins": coins,
+        "verified_coins": verified_coins,
+        "difficulty": difficulty,
+        "rate_tier": rate_tier,
+        "daily_num": int(kv["41"]) if kv.get("41", "").isdigit() else None,
+    }
+
+
+def fetch_timely(timely_type: int) -> dict | None:
+    """timely_type: 0=Daily, 1=Weekly, 2=Event"""
+    daily_num = None
+    time_left = 0
+
+    try:
+        raw = gd_post("getGJDailyLevel.php", {"type": str(timely_type)})
+        if raw and raw != "-1" and "|" in raw:
+            parts = raw.split("|")
+            if parts[0].lstrip("-").isdigit():
+                daily_num = int(parts[0])
+            if len(parts) > 1 and parts[1].lstrip("-").isdigit():
+                time_left = int(parts[1])
+    except Exception as e:
+        print(f"[warn] getGJDailyLevel({timely_type}) failed: {e}", file=sys.stderr)
+
+    info = {
+        "daily_id": daily_num,
+        "time_left": time_left,
+        "level_id": None,
+        "name": None,
+        "author": None,
+        "stars": 0,
+        "is_platformer": False,
+        "coins": 0,
+        "verified_coins": False,
+        "difficulty": None,
+        "rate_tier": None,
+    }
+
+    # Fetch level metadata (-1=Daily, -2=Weekly, -3=Event)
+    special_id = -(timely_type + 1)
+    try:
+        lvl_raw = gd_post("downloadGJLevel22.php", {"levelID": str(special_id)})
+        if lvl_raw and lvl_raw != "-1":
+            lvl_part = lvl_raw.split("#")[0]
+            parsed = parse_level_kv(parse_kv(lvl_part, ":"))
+            info.update({
+                "level_id": parsed["level_id"],
+                "name": parsed["name"],
+                "stars": parsed["stars"],
+                "is_platformer": parsed["is_platformer"],
+                "coins": parsed["coins"],
+                "verified_coins": parsed["verified_coins"],
+                "difficulty": parsed["difficulty"],
+                "rate_tier": parsed["rate_tier"],
+            })
+            if info["daily_id"] is None:
+                if parsed["daily_num"] is not None:
+                    info["daily_id"] = parsed["daily_num"]
+                elif parsed["level_id"] and parsed["level_id"].isdigit():
+                    info["daily_id"] = int(parsed["level_id"])
+    except Exception as e:
+        print(f"[warn] downloadGJLevel22({special_id}) failed: {e}", file=sys.stderr)
+
+    if info["daily_id"] is None:
+        return None
+    return info
+
+
+def fetch_gauntlets() -> dict[int, list[str]]:
+    raw = gd_post("getGJGauntlets21.php", {"special": "1"})
+    if not raw or raw == "-1":
+        return {}
+    body = raw.split("#")[0]
+    gauntlets: dict[int, list[str]] = {}
+    for entry in body.split("|"):
+        if not entry:
+            continue
+        kv = parse_kv(entry, ":")
+        if "1" in kv and kv["1"].isdigit():
+            gid = int(kv["1"])
+            levels = [x for x in kv.get("3", "").split(",") if x]
+            gauntlets[gid] = levels
+    return gauntlets
+
+
+def fetch_levels_by_ids(level_ids: list[str]) -> list[dict]:
+    if not level_ids:
+        return []
+    by_id: dict[str, dict] = {}
+    try:
+        raw = gd_post("getGJLevels21.php", {"type": "10", "str": ",".join(level_ids)})
+        if raw and raw != "-1":
+            sections = raw.split("#")
+            users = parse_users_section(sections[1]) if len(sections) > 1 else {}
+            for entry in sections[0].split("|"):
+                if not entry:
+                    continue
+                parsed = parse_level_kv(parse_kv(entry, ":"), users)
+                if parsed["level_id"]:
+                    by_id[parsed["level_id"]] = parsed
+    except Exception as e:
+        print(f"[warn] getGJLevels21({level_ids}) failed: {e}", file=sys.stderr)
+
+    result = []
+    for lid in level_ids:
+        if lid in by_id:
+            result.append(by_id[lid])
+        else:
+            result.append({
+                "level_id": lid,
+                "name": f"Level #{lid}",
+                "author": None,
+                "stars": 0,
+                "is_platformer": False,
+                "coins": 0,
+                "verified_coins": False,
+                "difficulty": None,
+                "rate_tier": None,
+            })
+    return result
+
+
+def fetch_recent_rated(pages: int = 2) -> list[dict]:
+    """Fetch most recently rated (Awarded, type=11) levels across N pages (10 per page)."""
+    levels: list[dict] = []
+    seen: set[str] = set()
+    for page in range(pages):
+        try:
+            raw = gd_post("getGJLevels21.php", {"type": "11", "page": str(page)})
+            if not raw or raw == "-1":
+                break
+            sections = raw.split("#")
+            users = parse_users_section(sections[1]) if len(sections) > 1 else {}
+            for entry in sections[0].split("|"):
+                if not entry:
+                    continue
+                parsed = parse_level_kv(parse_kv(entry, ":"), users)
+                lid = parsed.get("level_id")
+                if lid and lid not in seen:
+                    seen.add(lid)
+                    levels.append(parsed)
+        except Exception as e:
+            print(f"[warn] getGJLevels21(type=11, page={page}) failed: {e}", file=sys.stderr)
+            break
+    return levels
+
+
+def escape_html(s: str) -> str:
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def format_reward(info: dict) -> str:
+    stars = info.get("stars") or 0
+    if stars <= 0:
+        return ""
+    icon = "🌙" if info.get("is_platformer") else "⭐"
+    return f"{stars}{icon}"
+
+
+def format_coins(info: dict) -> str:
+    coins = info.get("coins") or 0
+    if coins <= 0:
+        return ""
+    return "🪙" * coins
+
+
+def format_reward_line(info: dict) -> str:
+    parts = []
+    rew = format_reward(info)
+    if rew:
+        parts.append(rew)
+    coins_str = format_coins(info)
+    if coins_str:
+        parts.append(coins_str)
+    return " · ".join(parts)
+
+
+def format_level_block(prefix: str, info: dict, include_rate: bool = False) -> str:
+    name = escape_html(info.get("name") or "Unknown")
+    lines = [f"{prefix}<b>{name}</b>"]
+    if info.get("author"):
+        lines.append(f"Автор: {escape_html(info['author'])}")
+    if include_rate and info.get("rate_tier"):
+        lines.append(f"Оценка: {info['rate_tier']}")
+    if info.get("difficulty"):
+        lines.append(info["difficulty"])
+    rew_line = format_reward_line(info)
+    if rew_line:
+        lines.append(rew_line)
+    if info.get("level_id"):
+        lines.append(f"ID: <code>{info['level_id']}</code>")
+    return "\n".join(lines)
+
+
+def format_timely_msg(emoji: str, label: str, info: dict) -> str:
+    lines = [f"{emoji} <b>Новый {label}!</b>"]
+    if info.get("name"):
+        lines.append(f"Название: <b>{escape_html(info['name'])}</b>")
+    if info.get("difficulty"):
+        lines.append(f"Сложность: {info['difficulty']}")
+    rew_line = format_reward_line(info)
+    if rew_line:
+        lines.append(rew_line)
+    if info.get("level_id"):
+        lines.append(f"ID уровня: <code>{info['level_id']}</code>")
+    lines.append(f"#{info['daily_id']}")
+    return "\n".join(lines)
+
+
+def format_gauntlet_msg(gid: int, level_ids: list[str]) -> str:
+    gname = GAUNTLET_NAMES.get(gid, f"Gauntlet #{gid}")
+    levels = fetch_levels_by_ids(level_ids)
+    blocks = [
+        f"🗺️ <b>Новый Gauntlet!</b>\nНазвание: <b>{escape_html(gname)} Gauntlet</b>\nID гаунтлета: <code>{gid}</code>",
+    ]
+    for idx, lvl in enumerate(levels, start=1):
+        blocks.append(format_level_block(f"{idx}. ", lvl))
+    return "\n\n".join(blocks)
+
+
+def format_rated_msgs(new_levels: list[dict]) -> list[str]:
+    """Return one separate Telegram message per newly rated level (oldest-to-newest)."""
+    out: list[str] = []
+    for lvl in reversed(new_levels):
+        body = format_level_block("", lvl, include_rate=True)
+        out.append(f"⭐ <b>Новый оценённый уровень!</b>\n\n{body}")
+    return out
+
+
+def send_telegram(token: str, chat_id: str, text: str) -> None:
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "disable_web_page_preview": True,
+    }
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+        if not res.get("ok"):
+            raise RuntimeError(f"Telegram API error: {res}")
+
+
+def load_state() -> dict:
+    if os.path.exists(STATE_FILE):
+        try:
+            with open(STATE_FILE, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+
+def save_state(state: dict) -> None:
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dry-run", action="store_true", help="Fetch and print without sending Telegram or writing state")
+    args = parser.parse_args()
+
+    token = os.environ.get("TG_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TG_CHAT_ID", "").strip()
+
+    if not args.dry_run and (not token or not chat_id):
+        print("ERROR: TG_BOT_TOKEN and TG_CHAT_ID environment variables are required.", file=sys.stderr)
+        return 1
+
+    state = load_state()
+    first_run = len(state) == 0
+
+    daily = fetch_timely(0)
+    weekly = fetch_timely(1)
+    event = fetch_timely(2)
+    gauntlets = fetch_gauntlets()
+    rated = fetch_recent_rated(pages=2)
+
+    print(f"Daily:     {daily}")
+    print(f"Weekly:    {weekly}")
+    print(f"Event:     {event}")
+    print(f"Gauntlets: {len(gauntlets)} total (max ID: {max(gauntlets.keys()) if gauntlets else None})")
+    print(f"Rated:     {len(rated)} fetched (latest: {rated[0]['name'] if rated else None})")
+
+    messages: list[str] = []
+    new_state = dict(state)
+
+    if first_run:
+        if daily:
+            new_state["daily_id"] = daily["daily_id"]
+        if weekly:
+            new_state["weekly_id"] = weekly["daily_id"]
+        if event:
+            new_state["event_id"] = event["daily_id"]
+        if gauntlets:
+            new_state["gauntlet_ids"] = sorted(gauntlets.keys())
+        if rated:
+            new_state["rated_ids"] = [lvl["level_id"] for lvl in rated if lvl.get("level_id")]
+
+        summary_blocks = [
+            "✅ <b>GD Notifier подключён!</b>\nТеперь я буду присылать уведомления о новых Daily, Weekly, Event, Gauntlet и оценённых уровнях.",
+        ]
+        if daily and daily.get("name"):
+            summary_blocks.append(format_level_block("☀️ Daily: ", daily))
+        if weekly and weekly.get("name"):
+            summary_blocks.append(format_level_block("😈 Weekly: ", weekly))
+        if event and event.get("name"):
+            summary_blocks.append(format_level_block("🎉 Event: ", event))
+        if rated:
+            summary_blocks.append(format_level_block("⭐ Последний оценённый: ", rated[0], include_rate=True))
+        if gauntlets:
+            summary_blocks.append(f"🗺️ Гаунтлетов в базе: <b>{len(gauntlets)}</b>")
+        messages.append("\n\n".join(summary_blocks))
+    else:
+        if daily and daily["daily_id"] != state.get("daily_id"):
+            new_state["daily_id"] = daily["daily_id"]
+            messages.append(format_timely_msg("☀️", "Daily уровень", daily))
+
+        if weekly and weekly["daily_id"] != state.get("weekly_id"):
+            new_state["weekly_id"] = weekly["daily_id"]
+            messages.append(format_timely_msg("😈", "Weekly Demon", weekly))
+
+        if event and event["daily_id"] != state.get("event_id"):
+            new_state["event_id"] = event["daily_id"]
+            messages.append(format_timely_msg("🎉", "Event уровень", event))
+
+        if gauntlets:
+            old_ids = set(state.get("gauntlet_ids", []))
+            cur_ids = sorted(gauntlets.keys())
+            added = [gid for gid in cur_ids if gid not in old_ids]
+            if added:
+                new_state["gauntlet_ids"] = cur_ids
+                for gid in added:
+                    messages.append(format_gauntlet_msg(gid, gauntlets[gid]))
+
+        if rated:
+            old_rated = set(state.get("rated_ids", []))
+            if not old_rated:
+                # First time rated tracking runs on an existing state.json
+                new_state["rated_ids"] = [lvl["level_id"] for lvl in rated if lvl.get("level_id")]
+            else:
+                newly_rated = [lvl for lvl in rated if lvl.get("level_id") and lvl["level_id"] not in old_rated]
+                if newly_rated:
+                    # Keep up to 100 most recent seen rated IDs to prevent re-notifying if RobTop unrates/reorders
+                    merged_ids = [lvl["level_id"] for lvl in rated if lvl.get("level_id")]
+                    for oid in state.get("rated_ids", []):
+                        if oid not in merged_ids and len(merged_ids) < 100:
+                            merged_ids.append(oid)
+                    new_state["rated_ids"] = merged_ids
+                    messages.extend(format_rated_msgs(newly_rated))
+
+    if args.dry_run:
+        print("\n--- DRY RUN MESSAGES ---")
+        for m in messages:
+            print(m)
+            print("---")
+        if rated:
+            print("\n--- SAMPLE NEWLY RATED MESSAGE (top 2) ---")
+            for m in format_rated_msgs(rated[:2]):
+                print(m)
+        return 0
+
+    for idx, msg in enumerate(messages):
+        send_telegram(token, chat_id, msg)
+        print("Sent Telegram notification.")
+        if idx + 1 < len(messages):
+            time.sleep(5)
+
+    if new_state != state:
+        save_state(new_state)
+        print("Updated state.json.")
+    else:
+        print("No changes detected.")
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
