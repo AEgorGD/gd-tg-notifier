@@ -520,6 +520,7 @@
       <div class="song-title gd-text" id="song-title">Song Name</div>
       <div class="song-author-row">
         <div class="song-author gd-text gd-gold" id="song-author">BY: Author</div>
+        <a class="ng-btn" id="ng-btn" href="#" target="_blank" rel="noopener" style="display:none;">NEWGROUNDS</a>
       </div>
       <div class="song-meta" id="song-meta"></div>
     </section>
@@ -559,6 +560,7 @@
       const songBox = document.getElementById("song-box");
       const songTitle = document.getElementById("song-title");
       const songAuthor = document.getElementById("song-author");
+      const ngBtn = document.getElementById("ng-btn");
       const songMeta = document.getElementById("song-meta");
       const descModal = document.getElementById("desc-modal");
       const descText = document.getElementById("desc-text");
@@ -792,13 +794,20 @@
           infoBtn.classList.add("visible");
         }
 
-        // Song Box
+        // Song Box + Newgrounds button (only for NG songs: 0 < songID < 10,000,000; hidden for NCS / Music Library / Official)
         if (d.songName) {
           songTitle.textContent = d.songName;
           songAuthor.textContent = "BY: " + (d.songAuthor || "Unknown");
           const metaParts = [];
-          const songID = d.customSong || d.songID;
-          const isCustomSong = songID && Number(songID) > 0 && !d.officialSong;
+          const songID = Number(d.customSong || d.songID || 0);
+          const isCustomSong = songID > 0 && !d.officialSong;
+          const isNewgrounds = isCustomSong && songID < 10000000;
+          if (isNewgrounds) {
+            ngBtn.href = "https://www.newgrounds.com/audio/listen/" + songID;
+            ngBtn.style.display = "inline-block";
+          } else {
+            ngBtn.style.display = "none";
+          }
           if (isCustomSong) {
             metaParts.push("SONGID: " + songID);
             if (d.songSize) metaParts.push("SIZE: " + d.songSize);
