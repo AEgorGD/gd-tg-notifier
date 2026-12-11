@@ -416,7 +416,7 @@ def format_reward_line(info: dict) -> str:
     return " · ".join(parts)
 
 
-GDLINK_BASE = "https://aegorgd.github.io/gd-tg-notifier/?"
+GDLINK_BASE = "https://aegorgd.github.io/gdlinks/?"
 
 
 def gdlink_html(text: str, route: str) -> str:
