@@ -416,9 +416,19 @@ def format_reward_line(info: dict) -> str:
     return " · ".join(parts)
 
 
-def format_level_block(prefix: str, info: dict, include_rate: bool = False) -> str:
-    name = escape_html(info.get("name") or "Unknown")
-    lines = [f"{prefix}<b>{name}</b>"]
+GDLINK_BASE = "https://aegorgd.github.io/gd-tg-notifier/?"
+
+
+def gdlink_html(text: str, route: str) -> str:
+    if not route:
+        return f"<b>{escape_html(text)}</b>"
+    return f'<a href="{GDLINK_BASE}{route}"><b>{escape_html(text)}</b></a>'
+
+
+def format_level_block(prefix: str, info: dict, include_rate: bool = False, gdlink_route: str | None = None) -> str:
+    raw_name = info.get("name") or "Unknown"
+    route = gdlink_route if gdlink_route is not None else (str(info["level_id"]) if info.get("level_id") else "")
+    lines = [f"{prefix}{gdlink_html(raw_name, route)}"]
     if info.get("author"):
         lines.append(f"Автор: {escape_html(info['author'])}")
     if include_rate and info.get("rate_tier"):
@@ -433,10 +443,19 @@ def format_level_block(prefix: str, info: dict, include_rate: bool = False) -> s
     return "\n".join(lines)
 
 
-def format_timely_msg(emoji: str, label: str, info: dict) -> str:
+def format_timely_msg(emoji: str, label: str, info: dict, timely_kind: str) -> tuple[str, str | None]:
+    lid = info.get("level_id")
+    did = info.get("daily_id")
+    if lid and did is not None:
+        route = f"{timely_kind}/{lid}/{did}"
+    elif lid:
+        route = str(lid)
+    else:
+        route = timely_kind
+
     lines = [f"{emoji} <b>Новый {label}!</b>"]
     if info.get("name"):
-        lines.append(f"Название: <b>{escape_html(info['name'])}</b>")
+        lines.append(f"Название: {gdlink_html(info['name'], route)}")
     if info.get("author"):
         lines.append(f"Автор: {escape_html(info['author'])}")
     if info.get("difficulty"):
@@ -444,41 +463,53 @@ def format_timely_msg(emoji: str, label: str, info: dict) -> str:
     rew_line = format_reward_line(info)
     if rew_line:
         lines.append(rew_line)
-    if info.get("level_id"):
-        lines.append(f"ID уровня: <code>{info['level_id']}</code>")
-    if info.get("daily_id") is not None:
-        lines.append(f"#{info['daily_id']}")
-    return "\n".join(lines)
+    if lid:
+        lines.append(f"ID уровня: <code>{lid}</code>")
+    if did is not None:
+        lines.append(f"#{did}")
+
+    btn_url = f"https://gdbrowser.com/{lid}" if lid else (
+        f"https://gdbrowser.com/{timely_kind}" if timely_kind in ("daily", "weekly") else "https://gdbrowser.com/"
+    )
+    return "\n".join(lines), btn_url
 
 
-def format_gauntlet_msg(gid: int, ginfo: dict) -> str:
+def format_gauntlet_msg(gid: int, ginfo: dict) -> tuple[str, str]:
     gname = ginfo.get("name") or GAUNTLET_NAMES.get(gid, f"Gauntlet #{gid}")
     levels = fetch_levels_by_ids(ginfo.get("levels") or [])
     blocks = [
-        f"🗺️ <b>Новый Gauntlet!</b>\nНазвание: <b>{escape_html(gname)} Gauntlet</b>\nID гаунтлета: <code>{gid}</code>",
+        f"🗺️ <b>Новый Gauntlet!</b>\nНазвание: {gdlink_html(f'{gname} Gauntlet', f'gauntlet/{gid}')}\nID гаунтлета: <code>{gid}</code>",
     ]
     for idx, lvl in enumerate(levels, start=1):
-        blocks.append(format_level_block(f"{idx}. ", lvl))
-    return "\n\n".join(blocks)
+        blocks.append(format_level_block(f"{idx}. ", lvl, gdlink_route=f"gauntlet/{gid}/{idx}"))
+    return "\n\n".join(blocks), "https://gdbrowser.com/gauntlets"
 
 
-def format_rated_msgs(new_levels: list[dict]) -> list[str]:
-    """Return one separate Telegram message per newly rated level (oldest-to-newest)."""
-    out: list[str] = []
+def format_rated_msgs(new_levels: list[dict]) -> list[tuple[str, str | None]]:
+    """Return one separate Telegram message (text, gdbrowser_url) per newly rated level (oldest-to-newest)."""
+    out: list[tuple[str, str | None]] = []
     for lvl in reversed(new_levels):
         body = format_level_block("", lvl, include_rate=True)
-        out.append(f"⭐ <b>Новый оценённый уровень!</b>\n\n{body}")
+        lid = lvl.get("level_id")
+        btn_url = f"https://gdbrowser.com/{lid}" if lid else None
+        out.append((f"⭐ <b>Новый оценённый уровень!</b>\n\n{body}", btn_url))
     return out
 
 
-def send_telegram(token: str, chat_id: str, text: str) -> None:
+def send_telegram(token: str, chat_id: str, text: str, button_url: str | None = None) -> None:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {
+    payload: dict = {
         "chat_id": chat_id,
         "text": text,
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
+    if button_url:
+        payload["reply_markup"] = {
+            "inline_keyboard": [[
+                {"text": "🌐 Открыть в GDBrowser", "url": button_url}
+            ]]
+        }
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         url,
@@ -535,7 +566,7 @@ def main() -> int:
     print(f"Gauntlets: {len(gauntlets)} total (max ID: {max(gauntlets.keys()) if gauntlets else None})")
     print(f"Rated:     {len(rated)} fetched (latest: {rated[0]['name'] if rated else None})")
 
-    messages: list[str] = []
+    messages: list[tuple[str, str | None]] = []
     new_state = dict(state)
 
     if first_run:
@@ -554,28 +585,31 @@ def main() -> int:
             "✅ <b>GD Notifier подключён!</b>\nТеперь я буду присылать уведомления о новых Daily, Weekly, Event, Gauntlet и оценённых уровнях.",
         ]
         if daily and daily.get("name"):
-            summary_blocks.append(format_level_block("☀️ Daily: ", daily))
+            d_route = f"daily/{daily['level_id']}/{daily['daily_id']}" if daily.get("level_id") and daily.get("daily_id") is not None else "daily"
+            summary_blocks.append(format_level_block("☀️ Daily: ", daily, gdlink_route=d_route))
         if weekly and weekly.get("name"):
-            summary_blocks.append(format_level_block("😈 Weekly: ", weekly))
+            w_route = f"weekly/{weekly['level_id']}/{weekly['daily_id']}" if weekly.get("level_id") and weekly.get("daily_id") is not None else "weekly"
+            summary_blocks.append(format_level_block("😈 Weekly: ", weekly, gdlink_route=w_route))
         if event and event.get("name"):
-            summary_blocks.append(format_level_block("🎉 Event: ", event))
+            e_route = f"event/{event['level_id']}/{event['daily_id']}" if event.get("level_id") and event.get("daily_id") is not None else "event"
+            summary_blocks.append(format_level_block("🎉 Event: ", event, gdlink_route=e_route))
         if rated:
             summary_blocks.append(format_level_block("⭐ Последний оценённый: ", rated[0], include_rate=True))
         if gauntlets:
             summary_blocks.append(f"🗺️ Гаунтлетов в базе: <b>{len(gauntlets)}</b>")
-        messages.append("\n\n".join(summary_blocks))
+        messages.append(("\n\n".join(summary_blocks), "https://gdbrowser.com/"))
     else:
         if daily and daily["daily_id"] != state.get("daily_id"):
             new_state["daily_id"] = daily["daily_id"]
-            messages.append(format_timely_msg("☀️", "Daily уровень", daily))
+            messages.append(format_timely_msg("☀️", "Daily уровень", daily, "daily"))
 
         if weekly and weekly["daily_id"] != state.get("weekly_id"):
             new_state["weekly_id"] = weekly["daily_id"]
-            messages.append(format_timely_msg("😈", "Weekly Demon", weekly))
+            messages.append(format_timely_msg("😈", "Weekly Demon", weekly, "weekly"))
 
         if event and event["daily_id"] != state.get("event_id"):
             new_state["event_id"] = event["daily_id"]
-            messages.append(format_timely_msg("🎉", "Event уровень", event))
+            messages.append(format_timely_msg("🎉", "Event уровень", event, "event"))
 
         if gauntlets:
             old_ids = set(state.get("gauntlet_ids", []))
@@ -605,13 +639,15 @@ def main() -> int:
 
     if args.dry_run:
         print("\n--- DRY RUN MESSAGES ---")
-        for m in messages:
-            print(m)
+        for text, btn in messages:
+            print(text)
+            if btn:
+                print(f"[Button: 🌐 Открыть в GDBrowser -> {btn}]")
             print("---")
         return 0
 
-    for idx, msg in enumerate(messages):
-        send_telegram(token, chat_id, msg)
+    for idx, (msg, btn_url) in enumerate(messages):
+        send_telegram(token, chat_id, msg, button_url=btn_url)
         print("Sent Telegram notification.")
         if idx + 1 < len(messages):
             time.sleep(5)
