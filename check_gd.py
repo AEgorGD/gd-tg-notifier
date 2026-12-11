@@ -17,8 +17,16 @@ import urllib.request
 
 GDBROWSER_BASE = "https://gdbrowser.com/api"
 GD_BASE = "https://www.boomlings.com/database"
+MODSLIST_URL = "https://clarifygdps.com/gdutils/modslist.php"
 GD_SECRET = "Wmfd2893gb7"
 STATE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "state.json")
+
+MOD_ROLES = {
+    0: "Developer",
+    1: "Elder Moderator",
+    2: "Moderator",
+    3: "Leaderboard Moderator",
+}
 
 GAUNTLET_NAMES = {
     1: "Fire", 2: "Ice", 3: "Poison", 4: "Shadow", 5: "Lava",
@@ -485,6 +493,92 @@ def format_gauntlet_msg(gid: int, ginfo: dict) -> tuple[str, str]:
     return "\n\n".join(blocks), "https://gdbrowser.com/gauntlets"
 
 
+def fetch_moderators() -> dict[str, dict]:
+    """Fetch live GD moderators list from GDUtils (clarifygdps.com/gdutils/modslist.php)."""
+    try:
+        req = urllib.request.Request(
+            MODSLIST_URL,
+            headers={"User-Agent": "gd-tg-notifier/1.0 (+https://github.com)"},
+            method="GET",
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            raw = resp.read().decode("utf-8", errors="replace").strip()
+        if not raw:
+            return {}
+        mods: dict[str, dict] = {}
+        for entry in raw.split("|"):
+            if not entry:
+                continue
+            parts = entry.split("?")
+            kv = {parts[i]: parts[i + 1] for i in range(0, len(parts) - 1, 2)}
+            name = (kv.get("1") or "").strip()
+            acc_id = (kv.get("2") or kv.get("7") or name).strip()
+            role_str = (kv.get("3") or "").strip()
+            if not name or not role_str.isdigit():
+                continue
+            role = int(role_str)
+            if role == 0:
+                continue  # Skip RobTop (Developer)
+            if acc_id not in mods:
+                mods[acc_id] = {"name": name, "roles": [role]}
+            else:
+                mods[acc_id]["name"] = name
+                if role not in mods[acc_id]["roles"]:
+                    mods[acc_id]["roles"].append(role)
+                    mods[acc_id]["roles"].sort()
+        return mods
+    except Exception as e:
+        print(f"[warn] fetch_moderators failed: {e}", file=sys.stderr)
+        return {}
+
+
+def format_roles(roles: list[int]) -> str:
+    return ", ".join(MOD_ROLES.get(r, f"Role {r}") for r in sorted(roles))
+
+
+def format_moderator_changes(old_mods: dict[str, dict], cur_mods: dict[str, dict]) -> list[tuple[str, str | None]]:
+    out: list[tuple[str, str | None]] = []
+
+    # Added moderators
+    for acc_id, cur in cur_mods.items():
+        if acc_id not in old_mods:
+            name = cur["name"]
+            url = f"https://gdbrowser.com/u/{urllib.parse.quote(name)}"
+            msg = (
+                f"🟢 <b>Новый модератор GD!</b>\n"
+                f"Игрок: <b>{escape_html(name)}</b>\n"
+                f"Роль: {format_roles(cur['roles'])}"
+            )
+            out.append((msg, url))
+        else:
+            old_roles = sorted(old_mods[acc_id].get("roles", []))
+            new_roles = sorted(cur.get("roles", []))
+            if old_roles != new_roles:
+                name = cur["name"]
+                url = f"https://gdbrowser.com/u/{urllib.parse.quote(name)}"
+                msg = (
+                    f"🟡 <b>Изменение роли модератора GD!</b>\n"
+                    f"Игрок: <b>{escape_html(name)}</b>\n"
+                    f"Было: {format_roles(old_roles)}\n"
+                    f"Стало: {format_roles(new_roles)}"
+                )
+                out.append((msg, url))
+
+    # Removed moderators
+    for acc_id, old in old_mods.items():
+        if acc_id not in cur_mods:
+            name = old["name"]
+            url = f"https://gdbrowser.com/u/{urllib.parse.quote(name)}"
+            msg = (
+                f"🔴 <b>Снят модератор GD!</b>\n"
+                f"Игрок: <b>{escape_html(name)}</b>\n"
+                f"Была роль: {format_roles(old.get('roles', []))}"
+            )
+            out.append((msg, url))
+
+    return out
+
+
 def format_rated_msgs(new_levels: list[dict]) -> list[tuple[str, str | None]]:
     """Return one separate Telegram message (text, gdbrowser_url) per newly rated level (oldest-to-newest)."""
     out: list[tuple[str, str | None]] = []
@@ -559,12 +653,14 @@ def main() -> int:
     event = fetch_timely(2)
     gauntlets = fetch_gauntlets()
     rated = fetch_recent_rated(pages=2)
+    moderators = fetch_moderators()
 
-    print(f"Daily:     {daily}")
-    print(f"Weekly:    {weekly}")
-    print(f"Event:     {event}")
-    print(f"Gauntlets: {len(gauntlets)} total (max ID: {max(gauntlets.keys()) if gauntlets else None})")
-    print(f"Rated:     {len(rated)} fetched (latest: {rated[0]['name'] if rated else None})")
+    print(f"Daily:      {daily}")
+    print(f"Weekly:     {weekly}")
+    print(f"Event:      {event}")
+    print(f"Gauntlets:  {len(gauntlets)} total (max ID: {max(gauntlets.keys()) if gauntlets else None})")
+    print(f"Rated:      {len(rated)} fetched (latest: {rated[0]['name'] if rated else None})")
+    print(f"Moderators: {len(moderators)} tracked")
 
     messages: list[tuple[str, str | None]] = []
     new_state = dict(state)
@@ -580,6 +676,8 @@ def main() -> int:
             new_state["gauntlet_ids"] = sorted(gauntlets.keys())
         if rated:
             new_state["rated_ids"] = [lvl["level_id"] for lvl in rated if lvl.get("level_id")]
+        if len(moderators) >= 20:
+            new_state["moderators"] = moderators
 
         summary_blocks = [
             "✅ <b>GD Notifier подключён!</b>\nТеперь я буду присылать уведомления о новых Daily, Weekly, Event, Gauntlet и оценённых уровнях.",
@@ -636,6 +734,17 @@ def main() -> int:
                             merged_ids.append(oid)
                     new_state["rated_ids"] = merged_ids
                     messages.extend(format_rated_msgs(newly_rated))
+
+        if len(moderators) >= 20:
+            old_mods = state.get("moderators")
+            if not old_mods:
+                # First run after enabling moderator tracking: save baseline without spamming
+                new_state["moderators"] = moderators
+            else:
+                mod_msgs = format_moderator_changes(old_mods, moderators)
+                if mod_msgs:
+                    new_state["moderators"] = moderators
+                    messages.extend(mod_msgs)
 
     if args.dry_run:
         print("\n--- DRY RUN MESSAGES ---")
