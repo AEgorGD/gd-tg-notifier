@@ -7,6 +7,7 @@ with automatic fallback to boomlings.com. Uses only the Python standard library.
 """
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import sys
@@ -14,6 +15,16 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+MSK = timezone(timedelta(hours=3))
+HISTORY_RETENTION_SEC = 45 * 86400
+
+DIFF_ORDER = [
+    "Auto", "Easy", "Normal", "Hard", "Harder", "Insane",
+    "Easy Demon", "Medium Demon", "Hard Demon", "Insane Demon", "Extreme Demon", "Demon",
+]
+
+TIER_ORDER = ["Star Rate", "Featured", "Epic", "Legendary", "Mythic"]
 
 GDBROWSER_BASE = "https://gdbrowser.com/api"
 GD_BASE = "https://www.boomlings.com/database"
@@ -605,6 +616,110 @@ def format_rated_msgs(new_levels: list[dict]) -> list[tuple[str, str | None]]:
     return out
 
 
+def msk_period_keys(ts: float) -> tuple[str, str, str]:
+    dt = datetime.fromtimestamp(ts, tz=MSK)
+    return dt.strftime("%Y-%m-%d"), dt.strftime("%G-W%V"), dt.strftime("%Y-%m")
+
+
+def entry_matches_period(entry: dict, period: str, period_key: str) -> bool:
+    ts = entry.get("ts")
+    if not isinstance(ts, (int, float)):
+        return False
+    d_key, w_key, m_key = msk_period_keys(ts)
+    if period == "day":
+        return d_key == period_key
+    if period == "week":
+        return w_key == period_key
+    if period == "month":
+        return m_key == period_key
+    return False
+
+
+def format_rated_stats_msg(period: str, period_key: str, history: list[dict]) -> str:
+    entries = [e for e in history if entry_matches_period(e, period, period_key)]
+    titles = {
+        "day": f"📊 <b>Статистика рейтов за день ({period_key})</b>",
+        "week": f"📊 <b>Статистика рейтов за неделю ({period_key})</b>",
+        "month": f"📊 <b>Статистика рейтов за месяц ({period_key})</b>",
+    }
+    header = titles.get(period, f"📊 <b>Статистика рейтов ({period_key})</b>")
+
+    total = len(entries)
+    if total == 0:
+        return f"{header}\n\nЗа этот период новых оценённых уровней не было."
+
+    total_stars = sum(int(e.get("stars") or 0) for e in entries if not e.get("plat"))
+    total_moons = sum(int(e.get("stars") or 0) for e in entries if e.get("plat"))
+    total_reward = total_stars + total_moons
+    total_coins = sum(int(e.get("coins") or 0) for e in entries)
+    classic_cnt = sum(1 for e in entries if not e.get("plat"))
+    plat_cnt = total - classic_cnt
+
+    lines = [header, ""]
+    if plat_cnt > 0 and classic_cnt > 0:
+        lines.append(f"Всего оценено: <b>{total}</b> (классика: {classic_cnt}, платформеры: {plat_cnt})")
+    else:
+        lines.append(f"Всего оценено: <b>{total}</b>")
+
+    reward_parts = []
+    if total_stars > 0:
+        reward_parts.append(f"⭐ {total_stars}")
+    if total_moons > 0:
+        reward_parts.append(f"🌙 {total_moons}")
+    if total_stars > 0 and total_moons > 0:
+        reward_str = f"{' + '.join(reward_parts)} = <b>{total_reward}</b>"
+    elif reward_parts:
+        reward_str = f"<b>{reward_parts[0]}</b>"
+    else:
+        reward_str = "0"
+
+    if total_coins > 0:
+        lines.append(f"Награды: {reward_str} · 🪙 <b>{total_coins}</b>")
+    else:
+        lines.append(f"Награды: {reward_str}")
+
+    # Difficulty breakdown
+    diff_counts: dict[str, int] = {}
+    for e in entries:
+        d = e.get("diff") or "N/A"
+        diff_counts[d] = diff_counts.get(d, 0) + 1
+
+    demons_total = sum(cnt for d, cnt in diff_counts.items() if "Demon" in d)
+    diff_lines = []
+    for d in DIFF_ORDER:
+        if diff_counts.get(d):
+            diff_lines.append(f"• {d}: <b>{diff_counts[d]}</b>")
+    for d, cnt in sorted(diff_counts.items()):
+        if d not in DIFF_ORDER and cnt:
+            diff_lines.append(f"• {d}: <b>{cnt}</b>")
+    if diff_lines:
+        demon_suffix = f" (демонов: {demons_total})" if demons_total > 0 else ""
+        lines.append("")
+        lines.append(f"<b>По сложностям{demon_suffix}:</b>")
+        lines.extend(diff_lines)
+
+    # Rate tier breakdown
+    tier_counts: dict[str, int] = {}
+    for e in entries:
+        t = e.get("tier")
+        if t:
+            tier_counts[t] = tier_counts.get(t, 0) + 1
+
+    tier_lines = []
+    for t in TIER_ORDER:
+        if tier_counts.get(t):
+            tier_lines.append(f"• {t}: <b>{tier_counts[t]}</b>")
+    for t, cnt in sorted(tier_counts.items()):
+        if t not in TIER_ORDER and cnt:
+            tier_lines.append(f"• {t}: <b>{cnt}</b>")
+    if tier_lines:
+        lines.append("")
+        lines.append("<b>По оценкам:</b>")
+        lines.extend(tier_lines)
+
+    return "\n".join(lines)
+
+
 def parse_thread_id(*env_names: str) -> int | None:
     """Return the first configured Telegram forum topic message_thread_id (> 1).
     In Telegram Bot API, omitting message_thread_id sends to the General topic (or a normal chat).
@@ -733,6 +848,10 @@ def main() -> int:
     thread_rated = parse_thread_id("TG_THREAD_RATED")
     thread_gauntlets = parse_thread_id("TG_THREAD_GAUNTLETS")
     thread_mods = parse_thread_id("TG_THREAD_MODS")
+    thread_stats = parse_thread_id("TG_THREAD_STATS", "TG_THREAD_RATED")
+
+    now_ts = int(time.time())
+    cur_day, cur_week, cur_month = msk_period_keys(now_ts)
 
     # Each entry: (text, button_url, message_thread_id)
     messages: list[tuple[str, str | None, int | None]] = []
@@ -755,6 +874,10 @@ def main() -> int:
             new_state["gauntlet_ids"] = sorted(gauntlets.keys())
         if rated:
             new_state["rated_ids"] = [lvl["level_id"] for lvl in rated if lvl.get("level_id")]
+        new_state["rated_history"] = []
+        new_state["last_stats_day"] = cur_day
+        new_state["last_stats_week"] = cur_week
+        new_state["last_stats_month"] = cur_month
         if len(moderators) >= 20:
             new_state["moderators"] = moderators
 
@@ -818,6 +941,14 @@ def main() -> int:
                         txt, btn = format_gauntlet_msg(gid, gauntlets[gid])
                         messages.append((txt, btn, thread_gauntlets))
 
+        # Prune old rated_history entries (> 45 days) and prepare list
+        history: list[dict] = [
+            e for e in state.get("rated_history", [])
+            if isinstance(e, dict) and isinstance(e.get("ts"), (int, float))
+            and e["ts"] >= now_ts - HISTORY_RETENTION_SEC
+        ]
+        history_ids = {str(e.get("id")) for e in history if e.get("id")}
+
         if rated:
             old_rated = set(state.get("rated_ids", []))
             if not old_rated:
@@ -830,8 +961,38 @@ def main() -> int:
                         if oid not in merged_ids and len(merged_ids) < 100:
                             merged_ids.append(oid)
                     new_state["rated_ids"] = merged_ids
+                    for lvl in newly_rated:
+                        lid = str(lvl["level_id"])
+                        if lid not in history_ids:
+                            history_ids.add(lid)
+                            history.append({
+                                "id": lid,
+                                "ts": now_ts,
+                                "stars": int(lvl.get("stars") or 0),
+                                "plat": bool(lvl.get("is_platformer")),
+                                "coins": int(lvl.get("coins") or 0),
+                                "diff": lvl.get("difficulty") or "N/A",
+                                "tier": lvl.get("rate_tier"),
+                            })
                     for txt, btn in format_rated_msgs(newly_rated):
                         messages.append((txt, btn, thread_rated))
+
+        # Check period rollovers (day / week / month in MSK) for rated stats summaries
+        for period, state_key, cur_key in (
+            ("day", "last_stats_day", cur_day),
+            ("week", "last_stats_week", cur_week),
+            ("month", "last_stats_month", cur_month),
+        ):
+            old_key = state.get(state_key)
+            if not old_key:
+                new_state[state_key] = cur_key
+            elif old_key != cur_key:
+                new_state[state_key] = cur_key
+                stats_msg = format_rated_stats_msg(period, old_key, history)
+                messages.append((stats_msg, None, thread_stats))
+
+        if history != state.get("rated_history", []):
+            new_state["rated_history"] = history
 
         if len(moderators) >= 20:
             old_mods = state.get("moderators")

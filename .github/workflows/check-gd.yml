@@ -36,6 +36,7 @@ jobs:
           TG_THREAD_RATED: ${{ vars.TG_THREAD_RATED || secrets.TG_THREAD_RATED }}
           TG_THREAD_GAUNTLETS: ${{ vars.TG_THREAD_GAUNTLETS || secrets.TG_THREAD_GAUNTLETS }}
           TG_THREAD_MODS: ${{ vars.TG_THREAD_MODS || secrets.TG_THREAD_MODS }}
+          TG_THREAD_STATS: ${{ vars.TG_THREAD_STATS || secrets.TG_THREAD_STATS }}
         run: python check_gd.py
 
       - name: Save updated state.json
