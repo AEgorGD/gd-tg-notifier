@@ -616,8 +616,12 @@ def format_rated_msgs(new_levels: list[dict]) -> list[tuple[str, str | None]]:
     return out
 
 
+STATS_ROLLOVER_HOUR_MSK = 5
+
+
 def msk_period_keys(ts: float) -> tuple[str, str, str]:
-    dt = datetime.fromtimestamp(ts, tz=MSK)
+    """Compute logical day/week/month keys with rollover at 05:00 MSK."""
+    dt = datetime.fromtimestamp(ts, tz=MSK) - timedelta(hours=STATS_ROLLOVER_HOUR_MSK)
     return dt.strftime("%Y-%m-%d"), dt.strftime("%G-W%V"), dt.strftime("%Y-%m")
 
 
