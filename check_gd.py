@@ -69,6 +69,16 @@ EPIC_TIERS = {
     3: "Mythic",
 }
 
+CP_BY_TIER = {
+    "Star Rate": 1,
+    "Featured": 2,
+    "Epic": 3,
+    "Legendary": 4,
+    "Mythic": 5,
+}
+
+_PROFILE_CACHE: dict[str, dict | None] = {}
+
 
 def gdbrowser_get(path: str):
     url = f"{GDBROWSER_BASE}/{path.lstrip('/')}"
@@ -269,11 +279,90 @@ def fetch_timely(timely_type: int) -> dict | None:
                 parsed["daily_id"] = normalize_timely_id(timely_type, daily_num)
             elif parsed["daily_id"] is not None:
                 parsed["daily_id"] = normalize_timely_id(timely_type, parsed["daily_id"])
+            if not parsed.get("author") and parsed.get("level_id"):
+                extra = fetch_levels_by_ids([str(parsed["level_id"])])
+                if extra and extra[0].get("author"):
+                    parsed["author"] = extra[0]["author"]
             return parsed
     except Exception as e:
         print(f"[warn] boomlings downloadGJLevel22({special_id}) failed: {e}", file=sys.stderr)
 
     return None
+
+
+def fetch_player_profile(username: str | None = None, account_id: str | None = None) -> dict | None:
+    """Fetch GD player profile stats (stars, moons, user_coins, secret_coins, demons, cp).
+    Uses GDBrowser first, falls back to boomlings.com. Cached per run, never raises.
+    """
+    cache_key = f"acc:{account_id}" if account_id else f"u:{(username or '').lower()}"
+    if not username and not account_id:
+        return None
+    if cache_key in _PROFILE_CACHE:
+        return _PROFILE_CACHE[cache_key]
+
+    result: dict | None = None
+
+    # 1) Try GDBrowser /api/profile/<username or account_id>
+    target = account_id or username
+    if target:
+        try:
+            url = f"{GDBROWSER_BASE}/profile/{urllib.parse.quote(str(target))}"
+            req = urllib.request.Request(
+                url,
+                headers={"User-Agent": "gd-tg-notifier/1.0 (+https://github.com)"},
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                raw = resp.read().decode("utf-8", errors="replace").strip()
+            if raw and raw != "-1":
+                d = json.loads(raw)
+                if isinstance(d, dict) and d.get("username"):
+                    result = {
+                        "username": d.get("username"),
+                        "stars": int(d.get("stars") or 0),
+                        "moons": int(d.get("moons") or 0),
+                        "user_coins": int(d.get("userCoins") or 0),
+                        "secret_coins": int(d.get("coins") or 0),
+                        "demons": int(d.get("demons") or 0),
+                        "cp": int(d.get("cp") or 0),
+                    }
+        except Exception:
+            pass
+
+    # 2) Fallback to boomlings.com
+    if result is None:
+        try:
+            acc = account_id
+            if not acc and username:
+                raw_u = gd_post("getGJUsers20.php", {"str": username, "page": "0"})
+                if raw_u and raw_u != "-1":
+                    for entry in raw_u.split("#")[0].split("|"):
+                        kv = parse_kv(entry, ":")
+                        if kv.get("1", "").lower() == username.lower() and kv.get("16"):
+                            acc = kv["16"]
+                            break
+                    if not acc:
+                        first_kv = parse_kv(raw_u.split("#")[0].split("|")[0], ":")
+                        acc = first_kv.get("16")
+            if acc and str(acc).isdigit():
+                raw_info = gd_post("getGJUserInfo20.php", {"targetAccountID": str(acc)})
+                if raw_info and raw_info != "-1":
+                    kv = parse_kv(raw_info.split("#")[0], ":")
+                    if kv.get("1"):
+                        result = {
+                            "username": kv.get("1"),
+                            "stars": int(kv["3"]) if kv.get("3", "").isdigit() else 0,
+                            "moons": int(kv["52"]) if kv.get("52", "").isdigit() else 0,
+                            "user_coins": int(kv["17"]) if kv.get("17", "").isdigit() else 0,
+                            "secret_coins": int(kv["13"]) if kv.get("13", "").isdigit() else 0,
+                            "demons": int(kv["4"]) if kv.get("4", "").isdigit() else 0,
+                            "cp": int(kv["8"]) if kv.get("8", "").isdigit() else 0,
+                        }
+        except Exception:
+            pass
+
+    _PROFILE_CACHE[cache_key] = result
+    return result
 
 
 def fetch_gauntlets() -> dict[int, dict]:
@@ -436,7 +525,7 @@ def format_coins(info: dict) -> str:
     coins = info.get("coins") or 0
     if coins <= 0:
         return ""
-    return "🪙" * coins
+    return "🌑" * coins
 
 
 def format_reward_line(info: dict) -> str:
@@ -447,7 +536,7 @@ def format_reward_line(info: dict) -> str:
     coins_str = format_coins(info)
     if coins_str:
         parts.append(coins_str)
-    return " · ".join(parts)
+    return " ".join(parts)
 
 
 GDLINK_BASE = "https://aegorgd.github.io/gdlinks/?"
@@ -459,22 +548,80 @@ def gdlink_html(text: str, route: str) -> str:
     return f'<a href="{GDLINK_BASE}{route}"><b>{escape_html(text)}</b></a>'
 
 
-def format_level_block(prefix: str, info: dict, include_rate: bool = False, gdlink_route: str | None = None) -> str:
-    raw_name = info.get("name") or "Unknown"
-    route = gdlink_route if gdlink_route is not None else (str(info["level_id"]) if info.get("level_id") else "")
-    lines = [f"{prefix}{gdlink_html(raw_name, route)}"]
-    if info.get("author"):
-        lines.append(f"Автор: {escape_html(info['author'])}")
-    if include_rate and info.get("rate_tier"):
-        lines.append(f"Оценка: {info['rate_tier']}")
-    if info.get("difficulty"):
-        lines.append(info["difficulty"])
+def user_link_html(username: str) -> str:
+    url = f"https://gdbrowser.com/u/{urllib.parse.quote(username)}"
+    return f'<a href="{url}"><b>{escape_html(username)}</b></a>'
+
+
+def format_profile_blockquote(profile: dict | None, cp_gain: int | None = None) -> str | None:
+    if not profile:
+        return None
+    stars = profile.get("stars", 0)
+    moons = profile.get("moons", 0)
+    ucoins = profile.get("user_coins", 0)
+    scoins = profile.get("secret_coins", 0)
+    demons = profile.get("demons", 0)
+    cp = profile.get("cp", 0)
+
+    cp_str = f"{cp}(+{cp_gain}) 🛠️" if cp_gain else f"{cp} 🛠️"
+    line1 = f"{stars} ⭐ • {ucoins} 🌑 • {cp_str}"
+    line2_parts = [f"{scoins} 🟡", f"{demons} 😈"]
+    if moons > 0:
+        line2_parts.append(f"{moons} 🌙")
+    line2 = " • ".join(line2_parts)
+    return f"<blockquote>{line1}\n{line2}</blockquote>"
+
+
+def format_level_card(info: dict, include_rate: bool = True) -> str:
+    card_lines: list[str] = []
     rew_line = format_reward_line(info)
     if rew_line:
-        lines.append(rew_line)
+        card_lines.append(rew_line)
+    diff_parts: list[str] = []
+    if info.get("difficulty"):
+        diff_parts.append(info["difficulty"])
+    if include_rate and info.get("rate_tier"):
+        diff_parts.append(info["rate_tier"])
+    if diff_parts:
+        card_lines.append(" • ".join(diff_parts))
+    if not card_lines:
+        return ""
+    return f"<blockquote>{'\n'.join(card_lines)}</blockquote>"
+
+
+def format_level_block(
+    prefix: str,
+    info: dict,
+    include_rate: bool = False,
+    gdlink_route: str | None = None,
+    include_author_stats: bool = False,
+    include_cp_gain: bool = False,
+) -> str:
+    raw_name = info.get("name") or "Unknown"
+    route = gdlink_route if gdlink_route is not None else (str(info["level_id"]) if info.get("level_id") else "")
+    sections: list[str] = []
+
+    top_lines = [f"{prefix}{gdlink_html(raw_name, route)}"]
+    card = format_level_card(info, include_rate=include_rate)
+    if card:
+        top_lines.append(card)
+    sections.append("\n".join(top_lines))
+
+    author = info.get("author")
+    if author:
+        author_lines = [f"Автор: {user_link_html(author)}"]
+        if include_author_stats:
+            prof = fetch_player_profile(username=author)
+            cp_gain = CP_BY_TIER.get(info.get("rate_tier") or "") if include_cp_gain else None
+            p_box = format_profile_blockquote(prof, cp_gain=cp_gain)
+            if p_box:
+                author_lines.append(p_box)
+        sections.append("\n".join(author_lines))
+
     if info.get("level_id"):
-        lines.append(f"ID: <code>{info['level_id']}</code>")
-    return "\n".join(lines)
+        sections.append(f"ID: <code>{info['level_id']}</code>")
+
+    return "\n\n".join(sections)
 
 
 def format_timely_msg(emoji: str, label: str, info: dict, timely_kind: str) -> tuple[str, str | None]:
@@ -487,25 +634,41 @@ def format_timely_msg(emoji: str, label: str, info: dict, timely_kind: str) -> t
     else:
         route = timely_kind
 
-    lines = [f"{emoji} <b>Новый {label}!</b>"]
+    sections = [f"{emoji} <b>Новый {label}!</b>"]
+
+    top_lines: list[str] = []
     if info.get("name"):
-        lines.append(f"Название: {gdlink_html(info['name'], route)}")
-    if info.get("author"):
-        lines.append(f"Автор: {escape_html(info['author'])}")
-    if info.get("difficulty"):
-        lines.append(f"Сложность: {info['difficulty']}")
-    rew_line = format_reward_line(info)
-    if rew_line:
-        lines.append(rew_line)
+        top_lines.append(gdlink_html(info["name"], route))
+    card = format_level_card(info, include_rate=True)
+    if card:
+        top_lines.append(card)
+    if top_lines:
+        sections.append("\n".join(top_lines))
+
+    author = info.get("author")
+    if author:
+        author_lines = [f"Автор: {user_link_html(author)}"]
+        prof = fetch_player_profile(username=author)
+        p_box = format_profile_blockquote(prof)
+        if p_box:
+            author_lines.append(p_box)
+        sections.append("\n".join(author_lines))
+
+    footer_lines: list[str] = []
     if lid:
-        lines.append(f"ID уровня: <code>{lid}</code>")
+        footer_lines.append(f"ID: <code>{lid}</code>")
     if did is not None:
-        lines.append(f"#{did}")
+        display_did = did - 100000 if (timely_kind == "weekly" and 100000 <= did < 200000) else (
+            did - 200000 if (timely_kind == "event" and 200000 <= did < 300000) else did
+        )
+        footer_lines.append(f"#{display_did}")
+    if footer_lines:
+        sections.append("\n".join(footer_lines))
 
     btn_url = f"https://gdbrowser.com/{lid}" if lid else (
         f"https://gdbrowser.com/{timely_kind}" if timely_kind in ("daily", "weekly") else "https://gdbrowser.com/"
     )
-    return "\n".join(lines), btn_url
+    return "\n\n".join(sections), btn_url
 
 
 def format_gauntlet_msg(gid: int, ginfo: dict) -> tuple[str, str]:
@@ -565,42 +728,46 @@ def format_roles(roles: list[int]) -> str:
 def format_moderator_changes(old_mods: dict[str, dict], cur_mods: dict[str, dict]) -> list[tuple[str, str | None]]:
     out: list[tuple[str, str | None]] = []
 
+    def build_mod_msg(header: str, name: str, acc_id: str, footer_lines: list[str]) -> tuple[str, str]:
+        url = f"https://gdbrowser.com/u/{urllib.parse.quote(name)}"
+        prof = fetch_player_profile(username=name, account_id=acc_id if str(acc_id).isdigit() else None)
+        p_box = format_profile_blockquote(prof)
+        player_block = f"Игрок: {user_link_html(name)}" + (f"\n{p_box}" if p_box else "")
+        sections = [header, player_block, "\n".join(footer_lines)]
+        return "\n\n".join(sections), url
+
     # Added moderators
     for acc_id, cur in cur_mods.items():
         if acc_id not in old_mods:
             name = cur["name"]
-            url = f"https://gdbrowser.com/u/{urllib.parse.quote(name)}"
-            msg = (
-                f"🟢 <b>Новый модератор GD!</b>\n"
-                f"Игрок: <b>{escape_html(name)}</b>\n"
-                f"Роль: {format_roles(cur['roles'])}"
-            )
-            out.append((msg, url))
+            out.append(build_mod_msg(
+                "📈 <b>Новый модератор GD!</b>",
+                name,
+                acc_id,
+                [f"Ранг: {format_roles(cur['roles'])}"],
+            ))
         else:
             old_roles = sorted(old_mods[acc_id].get("roles", []))
             new_roles = sorted(cur.get("roles", []))
             if old_roles != new_roles:
                 name = cur["name"]
-                url = f"https://gdbrowser.com/u/{urllib.parse.quote(name)}"
-                msg = (
-                    f"🟡 <b>Изменение роли модератора GD!</b>\n"
-                    f"Игрок: <b>{escape_html(name)}</b>\n"
-                    f"Было: {format_roles(old_roles)}\n"
-                    f"Стало: {format_roles(new_roles)}"
-                )
-                out.append((msg, url))
+                out.append(build_mod_msg(
+                    "🔄 <b>Изменение ранга модератора GD!</b>",
+                    name,
+                    acc_id,
+                    [f"Было: {format_roles(old_roles)}", f"Стало: {format_roles(new_roles)}"],
+                ))
 
     # Removed moderators
     for acc_id, old in old_mods.items():
         if acc_id not in cur_mods:
             name = old["name"]
-            url = f"https://gdbrowser.com/u/{urllib.parse.quote(name)}"
-            msg = (
-                f"🔴 <b>Снят модератор GD!</b>\n"
-                f"Игрок: <b>{escape_html(name)}</b>\n"
-                f"Была роль: {format_roles(old.get('roles', []))}"
-            )
-            out.append((msg, url))
+            out.append(build_mod_msg(
+                "📉 <b>Снят модератор GD!</b>",
+                name,
+                acc_id,
+                [f"Был ранг: {format_roles(old.get('roles', []))}"],
+            ))
 
     return out
 
@@ -609,7 +776,13 @@ def format_rated_msgs(new_levels: list[dict]) -> list[tuple[str, str | None]]:
     """Return one separate Telegram message (text, gdbrowser_url) per newly rated level (oldest-to-newest)."""
     out: list[tuple[str, str | None]] = []
     for lvl in reversed(new_levels):
-        body = format_level_block("", lvl, include_rate=True)
+        body = format_level_block(
+            "",
+            lvl,
+            include_rate=True,
+            include_author_stats=True,
+            include_cp_gain=True,
+        )
         lid = lvl.get("level_id")
         btn_url = f"https://gdbrowser.com/{lid}" if lid else None
         out.append((f"⭐ <b>Новый оценённый уровень!</b>\n\n{body}", btn_url))
@@ -650,57 +823,45 @@ def format_rated_stats_msg(period: str, period_key: str, history: list[dict]) ->
 
     total = len(entries)
     if total == 0:
-        return f"{header}\n\nЗа этот период новых оценённых уровней не было."
+        return f"{header}\n\n<blockquote>За этот период новых оценённых уровней не было.</blockquote>"
 
     total_stars = sum(int(e.get("stars") or 0) for e in entries if not e.get("plat"))
     total_moons = sum(int(e.get("stars") or 0) for e in entries if e.get("plat"))
-    total_reward = total_stars + total_moons
     total_coins = sum(int(e.get("coins") or 0) for e in entries)
-    classic_cnt = sum(1 for e in entries if not e.get("plat"))
-    plat_cnt = total - classic_cnt
-
-    lines = [header, ""]
-    if plat_cnt > 0 and classic_cnt > 0:
-        lines.append(f"Всего оценено: <b>{total}</b> (классика: {classic_cnt}, платформеры: {plat_cnt})")
-    else:
-        lines.append(f"Всего оценено: <b>{total}</b>")
 
     reward_parts = []
     if total_stars > 0:
-        reward_parts.append(f"⭐ {total_stars}")
+        reward_parts.append(f"{total_stars}⭐")
     if total_moons > 0:
-        reward_parts.append(f"🌙 {total_moons}")
-    if total_stars > 0 and total_moons > 0:
-        reward_str = f"{' + '.join(reward_parts)} = <b>{total_reward}</b>"
-    elif reward_parts:
-        reward_str = f"<b>{reward_parts[0]}</b>"
-    else:
-        reward_str = "0"
-
+        reward_parts.append(f"{total_moons}🌙")
+    reward_str = " + ".join(reward_parts) if reward_parts else "0"
     if total_coins > 0:
-        lines.append(f"Награды: {reward_str} · 🪙 <b>{total_coins}</b>")
-    else:
-        lines.append(f"Награды: {reward_str}")
+        reward_str = f"{reward_str} • 🌑 {total_coins}"
 
-    # Difficulty breakdown
+    summary_box = f"<blockquote>Всего оценено: <b>{total}</b>\nНаграды: {reward_str}</blockquote>"
+    sections = [header, summary_box]
+
+    # Difficulty breakdown (group demons into "Demon" like in the mockup)
     diff_counts: dict[str, int] = {}
+    demons_total = 0
     for e in entries:
         d = e.get("diff") or "N/A"
-        diff_counts[d] = diff_counts.get(d, 0) + 1
+        if "Demon" in d:
+            demons_total += 1
+        else:
+            diff_counts[d] = diff_counts.get(d, 0) + 1
 
-    demons_total = sum(cnt for d, cnt in diff_counts.items() if "Demon" in d)
     diff_lines = []
-    for d in DIFF_ORDER:
+    for d in ("Auto", "Easy", "Normal", "Hard", "Harder", "Insane"):
         if diff_counts.get(d):
             diff_lines.append(f"• {d}: <b>{diff_counts[d]}</b>")
+    if demons_total > 0:
+        diff_lines.append(f"• Demon: <b>{demons_total}</b>")
     for d, cnt in sorted(diff_counts.items()):
-        if d not in DIFF_ORDER and cnt:
+        if d not in ("Auto", "Easy", "Normal", "Hard", "Harder", "Insane") and cnt:
             diff_lines.append(f"• {d}: <b>{cnt}</b>")
     if diff_lines:
-        demon_suffix = f" (демонов: {demons_total})" if demons_total > 0 else ""
-        lines.append("")
-        lines.append(f"<b>По сложностям{demon_suffix}:</b>")
-        lines.extend(diff_lines)
+        sections.append("<b>По сложностям</b>\n<blockquote>" + "\n".join(diff_lines) + "</blockquote>")
 
     # Rate tier breakdown
     tier_counts: dict[str, int] = {}
@@ -717,11 +878,9 @@ def format_rated_stats_msg(period: str, period_key: str, history: list[dict]) ->
         if t not in TIER_ORDER and cnt:
             tier_lines.append(f"• {t}: <b>{cnt}</b>")
     if tier_lines:
-        lines.append("")
-        lines.append("<b>По оценкам:</b>")
-        lines.extend(tier_lines)
+        sections.append("<b>По оценкам:</b>\n<blockquote>" + "\n".join(tier_lines) + "</blockquote>")
 
-    return "\n".join(lines)
+    return "\n\n".join(sections)
 
 
 def parse_thread_id(*env_names: str) -> int | None:
@@ -845,9 +1004,27 @@ def send_test_topics(token: str, chat_id: str) -> int:
     rated = fetch_recent_rated(pages=1)
     sample_rated = rated[0] if rated else {
         "level_id": "154301921", "name": "Winter Blitz III", "author": "Tfor1",
-        "stars": 10, "is_platformer": False, "coins": 0, "verified_coins": True,
+        "stars": 10, "is_platformer": False, "coins": 3, "verified_coins": True,
         "difficulty": "Medium Demon", "rate_tier": "Legendary",
     }
+    # If runner IP is temporarily blocked by Cloudflare during test, seed sample profile so blockquote card still renders
+    for fallback_user in (
+        daily.get("author"),
+        weekly.get("author"),
+        event.get("author"),
+        sample_rated.get("author"),
+        "Viprin",
+    ):
+        if fallback_user and fetch_player_profile(username=fallback_user) is None:
+            _PROFILE_CACHE[f"u:{fallback_user.lower()}"] = {
+                "username": fallback_user,
+                "stars": 12030,
+                "moons": 540,
+                "user_coins": 1029,
+                "secret_coins": 164,
+                "demons": 312,
+                "cp": 13,
+            }
     gauntlets = fetch_gauntlets()
     if gauntlets:
         max_gid = max(gauntlets.keys())
@@ -855,9 +1032,9 @@ def send_test_topics(token: str, chat_id: str) -> int:
     else:
         g_txt, g_btn = format_gauntlet_msg(1, {"name": "Fire", "levels": ["27732941"]})
 
-    d_txt, d_btn = format_timely_msg("☀️", "Daily уровень", daily, "daily")
-    w_txt, w_btn = format_timely_msg("😈", "Weekly Demon", weekly, "weekly")
-    e_txt, e_btn = format_timely_msg("🎉", "Event уровень", event, "event")
+    d_txt, d_btn = format_timely_msg("📅", "daily уровень", daily, "daily")
+    w_txt, w_btn = format_timely_msg("😈", "weekly demon", weekly, "weekly")
+    e_txt, e_btn = format_timely_msg("🎉", "event уровень", event, "event")
     r_txt, r_btn = format_rated_msgs([sample_rated])[0]
 
     now_ts = int(time.time())
@@ -991,9 +1168,9 @@ def main() -> int:
         messages.append(("\n\n".join(summary_blocks), "https://gdbrowser.com/", None))
     else:
         for t_type, key, lvl_key, emoji, label, slug, info, tid in (
-            (0, "daily_id", "daily_level_id", "☀️", "Daily уровень", "daily", daily, thread_daily),
-            (1, "weekly_id", "weekly_level_id", "😈", "Weekly Demon", "weekly", weekly, thread_weekly),
-            (2, "event_id", "event_level_id", "🎉", "Event уровень", "event", event, thread_event),
+            (0, "daily_id", "daily_level_id", "📅", "daily уровень", "daily", daily, thread_daily),
+            (1, "weekly_id", "weekly_level_id", "😈", "weekly demon", "weekly", weekly, thread_weekly),
+            (2, "event_id", "event_level_id", "🎉", "event уровень", "event", event, thread_event),
         ):
             if not info:
                 continue
