@@ -208,6 +208,21 @@ def parse_level_kv(kv: dict, users: dict[str, str] | None = None) -> dict:
     }
 
 
+def normalize_timely_id(timely_type: int, daily_id: int | None) -> int | None:
+    """Normalize Daily/Weekly/Event ID across GDBrowser and boomlings.com.
+    boomlings returns: Daily=N, Weekly=100000+N, Event=200000+N.
+    GDBrowser returns: Daily=N, Weekly=N (no +100000), Event=N or None.
+    Normalize all to canonical boomlings range so switching sources never triggers duplicates.
+    """
+    if daily_id is None:
+        return None
+    if timely_type == 1 and 0 < daily_id < 100000:
+        return daily_id + 100000
+    if timely_type == 2 and 0 < daily_id < 100000:
+        return daily_id + 200000
+    return daily_id
+
+
 def fetch_timely(timely_type: int) -> dict | None:
     """timely_type: 0=Daily, 1=Weekly, 2=Event"""
     slug = {0: "daily", 1: "weekly", 2: "event"}[timely_type]
@@ -217,8 +232,8 @@ def fetch_timely(timely_type: int) -> dict | None:
         d = gdbrowser_get(f"level/{slug}")
         if isinstance(d, dict) and d.get("id"):
             info = normalize_gdbrowser_level(d)
-            if info["daily_id"] is None and info["level_id"] and info["level_id"].isdigit():
-                info["daily_id"] = int(info["level_id"])
+            if info["daily_id"] is not None:
+                info["daily_id"] = normalize_timely_id(timely_type, info["daily_id"])
             return info
     except Exception as e:
         print(f"[warn] gdbrowser level/{slug} failed: {e}", file=sys.stderr)
@@ -240,9 +255,9 @@ def fetch_timely(timely_type: int) -> dict | None:
         if lvl_raw and lvl_raw != "-1":
             parsed = parse_level_kv(parse_kv(lvl_raw.split("#")[0], ":"))
             if daily_num is not None:
-                parsed["daily_id"] = daily_num
-            elif parsed["daily_id"] is None and parsed["level_id"] and parsed["level_id"].isdigit():
-                parsed["daily_id"] = int(parsed["level_id"])
+                parsed["daily_id"] = normalize_timely_id(timely_type, daily_num)
+            elif parsed["daily_id"] is not None:
+                parsed["daily_id"] = normalize_timely_id(timely_type, parsed["daily_id"])
             return parsed
     except Exception as e:
         print(f"[warn] boomlings downloadGJLevel22({special_id}) failed: {e}", file=sys.stderr)
@@ -605,16 +620,45 @@ def send_telegram(token: str, chat_id: str, text: str, button_url: str | None = 
             ]]
         }
     data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        res = json.loads(resp.read().decode("utf-8"))
-        if not res.get("ok"):
-            raise RuntimeError(f"Telegram API error: {res}")
+    backoffs = (2, 5, 10, 15)
+    last_err: Exception | None = None
+    for attempt in range(len(backoffs) + 1):
+        try:
+            req = urllib.request.Request(
+                url,
+                data=data,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=25) as resp:
+                res = json.loads(resp.read().decode("utf-8"))
+                if not res.get("ok"):
+                    raise RuntimeError(f"Telegram API error: {res}")
+                return
+        except urllib.error.HTTPError as e:
+            last_err = e
+            wait_sec = backoffs[attempt] if attempt < len(backoffs) else None
+            if e.code == 429:
+                try:
+                    body = json.loads(e.read().decode("utf-8", errors="replace"))
+                    wait_sec = int(body.get("parameters", {}).get("retry_after", wait_sec or 10)) + 1
+                except Exception:
+                    pass
+            elif e.code < 500:
+                raise
+            if attempt >= len(backoffs):
+                raise
+            print(f"[warn] send_telegram HTTP {e.code}, retrying in {wait_sec}s...", file=sys.stderr)
+            time.sleep(wait_sec or 5)
+        except (urllib.error.URLError, ConnectionError, TimeoutError, OSError) as e:
+            last_err = e
+            if attempt >= len(backoffs):
+                raise
+            wait_sec = backoffs[attempt]
+            print(f"[warn] send_telegram network error ({e}), retrying in {wait_sec}s...", file=sys.stderr)
+            time.sleep(wait_sec)
+    if last_err:
+        raise last_err
 
 
 def load_state() -> dict:
@@ -668,10 +712,16 @@ def main() -> int:
     if first_run:
         if daily:
             new_state["daily_id"] = daily["daily_id"]
+            if daily.get("level_id"):
+                new_state["daily_level_id"] = daily["level_id"]
         if weekly:
             new_state["weekly_id"] = weekly["daily_id"]
+            if weekly.get("level_id"):
+                new_state["weekly_level_id"] = weekly["level_id"]
         if event:
             new_state["event_id"] = event["daily_id"]
+            if event.get("level_id"):
+                new_state["event_level_id"] = event["level_id"]
         if gauntlets:
             new_state["gauntlet_ids"] = sorted(gauntlets.keys())
         if rated:
@@ -697,17 +747,33 @@ def main() -> int:
             summary_blocks.append(f"🗺️ Гаунтлетов в базе: <b>{len(gauntlets)}</b>")
         messages.append(("\n\n".join(summary_blocks), "https://gdbrowser.com/"))
     else:
-        if daily and daily["daily_id"] != state.get("daily_id"):
-            new_state["daily_id"] = daily["daily_id"]
-            messages.append(format_timely_msg("☀️", "Daily уровень", daily, "daily"))
+        for t_type, key, lvl_key, emoji, label, slug, info in (
+            (0, "daily_id", "daily_level_id", "☀️", "Daily уровень", "daily", daily),
+            (1, "weekly_id", "weekly_level_id", "😈", "Weekly Demon", "weekly", weekly),
+            (2, "event_id", "event_level_id", "🎉", "Event уровень", "event", event),
+        ):
+            if not info:
+                continue
+            cur_did = normalize_timely_id(t_type, info.get("daily_id"))
+            old_did = normalize_timely_id(t_type, state.get(key))
+            cur_lid = str(info["level_id"]) if info.get("level_id") else None
+            old_lid = str(state[lvl_key]) if state.get(lvl_key) else None
 
-        if weekly and weekly["daily_id"] != state.get("weekly_id"):
-            new_state["weekly_id"] = weekly["daily_id"]
-            messages.append(format_timely_msg("😈", "Weekly Demon", weekly, "weekly"))
+            # Always backfill level_id in state without sending if daily_id matches
+            same_did = (cur_did is not None and old_did is not None and cur_did == old_did)
+            same_lid = (cur_lid is not None and old_lid is not None and cur_lid == old_lid)
 
-        if event and event["daily_id"] != state.get("event_id"):
-            new_state["event_id"] = event["daily_id"]
-            messages.append(format_timely_msg("🎉", "Event уровень", event, "event"))
+            if same_did or same_lid or (cur_did is None and old_lid is None):
+                if cur_did is not None and state.get(key) != cur_did:
+                    new_state[key] = cur_did
+                if cur_lid and state.get(lvl_key) != cur_lid:
+                    new_state[lvl_key] = cur_lid
+            elif cur_did is not None or cur_lid is not None:
+                if cur_did is not None:
+                    new_state[key] = cur_did
+                if cur_lid:
+                    new_state[lvl_key] = cur_lid
+                messages.append(format_timely_msg(emoji, label, info, slug))
 
         if gauntlets:
             old_ids = set(state.get("gauntlet_ids", []))
