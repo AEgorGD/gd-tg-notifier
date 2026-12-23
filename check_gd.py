@@ -532,7 +532,7 @@ def format_coins(info: dict) -> str:
     coins = info.get("coins") or 0
     if coins <= 0:
         return ""
-    return "🌑" * coins
+    return "⚪" * coins
 
 
 def format_reward_line(info: dict) -> str:
@@ -571,11 +571,8 @@ def format_profile_blockquote(profile: dict | None, cp_gain: int | None = None) 
     cp = profile.get("cp", 0)
 
     cp_str = f"{cp}(+{cp_gain}) 🛠️" if cp_gain else f"{cp} 🛠️"
-    line1 = f"{stars} ⭐ • {ucoins} 🌑 • {cp_str}"
-    line2_parts = [f"{scoins} 🟡", f"{demons} 😈"]
-    if moons > 0:
-        line2_parts.append(f"{moons} 🌙")
-    line2 = " • ".join(line2_parts)
+    line1 = f"{stars} ⭐ • {moons} 🌙 • {ucoins} ⚪"
+    line2 = f"{scoins} 🟡 • {demons} 😈 • {cp_str}"
     return f"<blockquote>{line1}\n{line2}</blockquote>"
 
 
@@ -870,7 +867,7 @@ def format_rated_stats_msg(period: str, period_key: str, history: list[dict]) ->
         reward_parts.append(f"{total_moons}🌙")
     reward_str = " + ".join(reward_parts) if reward_parts else "0"
     if total_coins > 0:
-        reward_str = f"{reward_str} • {total_coins}🌑"
+        reward_str = f"{reward_str} • {total_coins}⚪"
 
     summary_box = f"<blockquote>Всего оценено: <b>{total}</b>\nНаграды: {reward_str}</blockquote>"
     sections = [header, summary_box]
