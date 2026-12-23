@@ -536,7 +536,7 @@ def format_reward_line(info: dict) -> str:
     coins_str = format_coins(info)
     if coins_str:
         parts.append(coins_str)
-    return " ".join(parts)
+    return " • ".join(parts)
 
 
 GDLINK_BASE = "https://aegorgd.github.io/gdlinks/?"
@@ -649,7 +649,8 @@ def format_timely_msg(emoji: str, label: str, info: dict, timely_kind: str) -> t
     if author:
         author_lines = [f"Автор: {user_link_html(author)}"]
         prof = fetch_player_profile(username=author)
-        p_box = format_profile_blockquote(prof)
+        cp_gain = CP_BY_TIER.get(info.get("rate_tier") or "")
+        p_box = format_profile_blockquote(prof, cp_gain=cp_gain)
         if p_box:
             author_lines.append(p_box)
         sections.append("\n".join(author_lines))
@@ -671,15 +672,41 @@ def format_timely_msg(emoji: str, label: str, info: dict, timely_kind: str) -> t
     return "\n\n".join(sections), btn_url
 
 
-def format_gauntlet_msg(gid: int, ginfo: dict) -> tuple[str, str]:
+def format_gauntlet_msg(gid: int, ginfo: dict, prefetched_levels: list[dict] | None = None) -> tuple[str, str]:
     gname = ginfo.get("name") or GAUNTLET_NAMES.get(gid, f"Gauntlet #{gid}")
-    levels = fetch_levels_by_ids(ginfo.get("levels") or [])
-    blocks = [
-        f"🗺️ <b>Новый Gauntlet!</b>\nНазвание: {gdlink_html(f'{gname} Gauntlet', f'gauntlet/{gid}')}\nID гаунтлета: <code>{gid}</code>",
-    ]
+    levels = prefetched_levels if prefetched_levels is not None else fetch_levels_by_ids(ginfo.get("levels") or [])
+    header = (
+        f"🗺️ <b>Новый Gauntlet!</b>\n\n"
+        f"{gdlink_html(f'{gname} Gauntlet', f'gauntlet/{gid}')}\n"
+        f"ID гаунтлета: <code>{gid}</code>"
+    )
+    level_lines: list[str] = []
     for idx, lvl in enumerate(levels, start=1):
-        blocks.append(format_level_block(f"{idx}. ", lvl, gdlink_route=f"gauntlet/{gid}/{idx}"))
-    return "\n\n".join(blocks), "https://gdbrowser.com/gauntlets"
+        name = lvl.get("name") or f"Level #{lvl.get('level_id', '?')}"
+        route = f"gauntlet/{gid}/{idx}"
+        meta_parts: list[str] = []
+        rew = format_reward_line(lvl)
+        if rew:
+            meta_parts.append(rew)
+        if lvl.get("difficulty"):
+            meta_parts.append(lvl["difficulty"])
+        if lvl.get("rate_tier"):
+            meta_parts.append(lvl["rate_tier"])
+        author = lvl.get("author")
+        lid = lvl.get("level_id")
+        line1 = f"{idx}. {gdlink_html(name, route)}" + (f" — {escape_html(author)}" if author else "")
+        line2_parts = []
+        if meta_parts:
+            line2_parts.append(" • ".join(meta_parts))
+        if lid:
+            line2_parts.append(f"ID: <code>{lid}</code>")
+        if line2_parts:
+            level_lines.append(f"{line1}\n{' • '.join(line2_parts)}")
+        else:
+            level_lines.append(line1)
+    body = f"<blockquote>{'\n\n'.join(level_lines)}</blockquote>" if level_lines else ""
+    msg = f"{header}\n\n{body}" if body else header
+    return msg, "https://gdbrowser.com/gauntlets"
 
 
 def fetch_moderators() -> dict[str, dict]:
@@ -836,7 +863,7 @@ def format_rated_stats_msg(period: str, period_key: str, history: list[dict]) ->
         reward_parts.append(f"{total_moons}🌙")
     reward_str = " + ".join(reward_parts) if reward_parts else "0"
     if total_coins > 0:
-        reward_str = f"{reward_str} • 🌑 {total_coins}"
+        reward_str = f"{reward_str} • {total_coins}🌑"
 
     summary_box = f"<blockquote>Всего оценено: <b>{total}</b>\nНаграды: {reward_str}</blockquote>"
     sections = [header, summary_box]
@@ -1030,7 +1057,14 @@ def send_test_topics(token: str, chat_id: str) -> int:
         max_gid = max(gauntlets.keys())
         g_txt, g_btn = format_gauntlet_msg(max_gid, gauntlets[max_gid])
     else:
-        g_txt, g_btn = format_gauntlet_msg(1, {"name": "Fire", "levels": ["27732941"]})
+        sample_gauntlet_levels = [
+            {"level_id": "27732941", "name": "OuterSpace", "author": "Nicki1202", "stars": 5, "is_platformer": False, "coins": 3, "difficulty": "Hard", "rate_tier": "Featured"},
+            {"level_id": "27786218", "name": "First Race", "author": "Stamina", "stars": 5, "is_platformer": False, "coins": 3, "difficulty": "Hard", "rate_tier": "Featured"},
+            {"level_id": "28200611", "name": "Shock", "author": "Danolex", "stars": 5, "is_platformer": False, "coins": 3, "difficulty": "Hard", "rate_tier": "Featured"},
+            {"level_id": "27874270", "name": "Sonar", "author": "JerkRat", "stars": 5, "is_platformer": False, "coins": 3, "difficulty": "Hard", "rate_tier": "Featured"},
+            {"level_id": "27880970", "name": "Magmatic Sanctuary", "author": "KaotikJumper", "stars": 6, "is_platformer": False, "coins": 3, "difficulty": "Harder", "rate_tier": "Featured"},
+        ]
+        g_txt, g_btn = format_gauntlet_msg(1, {"name": "Fire", "levels": [x["level_id"] for x in sample_gauntlet_levels]}, prefetched_levels=sample_gauntlet_levels)
 
     d_txt, d_btn = format_timely_msg("📅", "daily уровень", daily, "daily")
     w_txt, w_btn = format_timely_msg("😈", "weekly demon", weekly, "weekly")
