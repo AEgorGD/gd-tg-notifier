@@ -5,6 +5,12 @@ on:
     # Проверка каждые 10 минут: 0, 10, 20, 30, 40, 50 каждого часа
     - cron: '*/10 * * * *'
   workflow_dispatch:
+    inputs:
+      test_topics:
+        description: 'Send formatted test message to every topic (without touching state.json)'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -37,9 +43,15 @@ jobs:
           TG_THREAD_GAUNTLETS: ${{ vars.TG_THREAD_GAUNTLETS || secrets.TG_THREAD_GAUNTLETS }}
           TG_THREAD_MODS: ${{ vars.TG_THREAD_MODS || secrets.TG_THREAD_MODS }}
           TG_THREAD_STATS: ${{ vars.TG_THREAD_STATS || secrets.TG_THREAD_STATS }}
-        run: python check_gd.py
+        run: |
+          if [ "${{ inputs.test_topics }}" = "true" ]; then
+            python check_gd.py --test-topics
+          else
+            python check_gd.py
+          fi
 
       - name: Save updated state.json
+        if: inputs.test_topics != true
         run: |
           if [ -n "$(git status --porcelain state.json)" ]; then
             git config user.name "github-actions[bot]"

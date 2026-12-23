@@ -817,9 +817,93 @@ def save_state(state: dict) -> None:
         f.write("\n")
 
 
+def send_test_topics(token: str, chat_id: str) -> int:
+    """Send one formatted test message (using real production formatters) to every topic without touching state.json."""
+    thread_daily = parse_thread_id("TG_THREAD_DAILY", "TG_THREAD_TIMELY")
+    thread_weekly = parse_thread_id("TG_THREAD_WEEKLY", "TG_THREAD_TIMELY")
+    thread_event = parse_thread_id("TG_THREAD_EVENT", "TG_THREAD_TIMELY")
+    thread_rated = parse_thread_id("TG_THREAD_RATED")
+    thread_gauntlets = parse_thread_id("TG_THREAD_GAUNTLETS")
+    thread_mods = parse_thread_id("TG_THREAD_MODS")
+    thread_stats = parse_thread_id("TG_THREAD_STATS", "TG_THREAD_RATED")
+
+    daily = fetch_timely(0) or {
+        "level_id": "154279802", "name": "TooThPastE", "author": "Author",
+        "stars": 8, "is_platformer": False, "coins": 3, "verified_coins": True,
+        "difficulty": "Insane", "rate_tier": "Featured", "daily_id": 3682,
+    }
+    weekly = fetch_timely(1) or {
+        "level_id": "152862257", "name": "Paradox Of Pangea", "author": "Author",
+        "stars": 10, "is_platformer": False, "coins": 3, "verified_coins": True,
+        "difficulty": "Easy Demon", "rate_tier": "Epic", "daily_id": 100489,
+    }
+    event = fetch_timely(2) or {
+        "level_id": "153036840", "name": "Sawdust", "author": "Author",
+        "stars": 10, "is_platformer": False, "coins": 3, "verified_coins": True,
+        "difficulty": "Medium Demon", "rate_tier": "Legendary", "daily_id": 200030,
+    }
+    rated = fetch_recent_rated(pages=1)
+    sample_rated = rated[0] if rated else {
+        "level_id": "154301921", "name": "Winter Blitz III", "author": "Tfor1",
+        "stars": 10, "is_platformer": False, "coins": 0, "verified_coins": True,
+        "difficulty": "Medium Demon", "rate_tier": "Legendary",
+    }
+    gauntlets = fetch_gauntlets()
+    if gauntlets:
+        max_gid = max(gauntlets.keys())
+        g_txt, g_btn = format_gauntlet_msg(max_gid, gauntlets[max_gid])
+    else:
+        g_txt, g_btn = format_gauntlet_msg(1, {"name": "Fire", "levels": ["27732941"]})
+
+    d_txt, d_btn = format_timely_msg("☀️", "Daily уровень", daily, "daily")
+    w_txt, w_btn = format_timely_msg("😈", "Weekly Demon", weekly, "weekly")
+    e_txt, e_btn = format_timely_msg("🎉", "Event уровень", event, "event")
+    r_txt, r_btn = format_rated_msgs([sample_rated])[0]
+
+    now_ts = int(time.time())
+    cur_day, _, _ = msk_period_keys(now_ts)
+    sample_history = [
+        {"id": "1", "ts": now_ts, "stars": 10, "plat": False, "coins": 3, "diff": "Extreme Demon", "tier": "Epic"},
+        {"id": "2", "ts": now_ts, "stars": 8, "plat": True, "coins": 0, "diff": "Insane", "tier": "Featured"},
+        {"id": "3", "ts": now_ts, "stars": 5, "plat": False, "coins": 2, "diff": "Hard", "tier": "Star Rate"},
+        {"id": "4", "ts": now_ts, "stars": 10, "plat": False, "coins": 1, "diff": "Easy Demon", "tier": "Legendary"},
+    ]
+    s_txt = format_rated_stats_msg("day", cur_day, sample_history)
+
+    m_txt, m_btn = format_moderator_changes(
+        {},
+        {"test": {"name": "Viprin", "roles": [1]}},
+    )[0]
+
+    items = [
+        ("DAILY", thread_daily, f"🧪 <i>Тест темы Daily</i>\n\n{d_txt}", d_btn),
+        ("WEEKLY", thread_weekly, f"🧪 <i>Тест темы Weekly</i>\n\n{w_txt}", w_btn),
+        ("EVENT", thread_event, f"🧪 <i>Тест темы Event</i>\n\n{e_txt}", e_btn),
+        ("RATED", thread_rated, f"🧪 <i>Тест темы Rated</i>\n\n{r_txt}", r_btn),
+        ("STATS", thread_stats, f"🧪 <i>Тест темы Stats</i>\n\n{s_txt}", None),
+        ("GAUNTLETS", thread_gauntlets, f"🧪 <i>Тест темы Gauntlets</i>\n\n{g_txt}", g_btn),
+        ("MODS", thread_mods, f"🧪 <i>Тест темы Mods</i>\n\n{m_txt}", m_btn),
+    ]
+
+    failures = 0
+    for idx, (label, tid, txt, btn) in enumerate(items):
+        try:
+            send_telegram(token, chat_id, txt, button_url=btn, thread_id=tid)
+            print(f"[test] {label} (thread_id={tid or 'General'}) -> SENT")
+        except Exception as e:
+            failures += 1
+            print(f"[test] {label} (thread_id={tid or 'General'}) -> FAIL: {e}", file=sys.stderr)
+        if idx + 1 < len(items):
+            time.sleep(2)
+
+    print("[test] state.json untouched")
+    return 1 if failures else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--dry-run", action="store_true", help="Fetch and print without sending Telegram or writing state")
+    parser.add_argument("--test-topics", action="store_true", help="Send one formatted test message to each topic without touching state.json")
     args = parser.parse_args()
 
     token = os.environ.get("TG_BOT_TOKEN", "").strip()
@@ -828,6 +912,9 @@ def main() -> int:
     if not args.dry_run and (not token or not chat_id):
         print("ERROR: TG_BOT_TOKEN and TG_CHAT_ID environment variables are required.", file=sys.stderr)
         return 1
+
+    if args.test_topics:
+        return send_test_topics(token, chat_id)
 
     state = load_state()
     first_run = len(state) == 0
