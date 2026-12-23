@@ -29,6 +29,13 @@ jobs:
         env:
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+          TG_THREAD_TIMELY: ${{ vars.TG_THREAD_TIMELY || secrets.TG_THREAD_TIMELY }}
+          TG_THREAD_DAILY: ${{ vars.TG_THREAD_DAILY || secrets.TG_THREAD_DAILY }}
+          TG_THREAD_WEEKLY: ${{ vars.TG_THREAD_WEEKLY || secrets.TG_THREAD_WEEKLY }}
+          TG_THREAD_EVENT: ${{ vars.TG_THREAD_EVENT || secrets.TG_THREAD_EVENT }}
+          TG_THREAD_RATED: ${{ vars.TG_THREAD_RATED || secrets.TG_THREAD_RATED }}
+          TG_THREAD_GAUNTLETS: ${{ vars.TG_THREAD_GAUNTLETS || secrets.TG_THREAD_GAUNTLETS }}
+          TG_THREAD_MODS: ${{ vars.TG_THREAD_MODS || secrets.TG_THREAD_MODS }}
         run: python check_gd.py
 
       - name: Save updated state.json

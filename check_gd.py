@@ -605,7 +605,26 @@ def format_rated_msgs(new_levels: list[dict]) -> list[tuple[str, str | None]]:
     return out
 
 
-def send_telegram(token: str, chat_id: str, text: str, button_url: str | None = None) -> None:
+def parse_thread_id(*env_names: str) -> int | None:
+    """Return the first configured Telegram forum topic message_thread_id (> 1).
+    In Telegram Bot API, omitting message_thread_id sends to the General topic (or a normal chat).
+    """
+    for name in env_names:
+        val = os.environ.get(name, "").strip()
+        if val.isdigit():
+            tid = int(val)
+            if tid > 1:
+                return tid
+    return None
+
+
+def send_telegram(
+    token: str,
+    chat_id: str,
+    text: str,
+    button_url: str | None = None,
+    thread_id: int | None = None,
+) -> None:
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     payload: dict = {
         "chat_id": chat_id,
@@ -613,6 +632,8 @@ def send_telegram(token: str, chat_id: str, text: str, button_url: str | None = 
         "parse_mode": "HTML",
         "disable_web_page_preview": True,
     }
+    if thread_id is not None and thread_id > 1:
+        payload["message_thread_id"] = thread_id
     if button_url:
         payload["reply_markup"] = {
             "inline_keyboard": [[
@@ -706,7 +727,15 @@ def main() -> int:
     print(f"Rated:      {len(rated)} fetched (latest: {rated[0]['name'] if rated else None})")
     print(f"Moderators: {len(moderators)} tracked")
 
-    messages: list[tuple[str, str | None]] = []
+    thread_daily = parse_thread_id("TG_THREAD_DAILY", "TG_THREAD_TIMELY")
+    thread_weekly = parse_thread_id("TG_THREAD_WEEKLY", "TG_THREAD_TIMELY")
+    thread_event = parse_thread_id("TG_THREAD_EVENT", "TG_THREAD_TIMELY")
+    thread_rated = parse_thread_id("TG_THREAD_RATED")
+    thread_gauntlets = parse_thread_id("TG_THREAD_GAUNTLETS")
+    thread_mods = parse_thread_id("TG_THREAD_MODS")
+
+    # Each entry: (text, button_url, message_thread_id)
+    messages: list[tuple[str, str | None, int | None]] = []
     new_state = dict(state)
 
     if first_run:
@@ -745,12 +774,12 @@ def main() -> int:
             summary_blocks.append(format_level_block("⭐ Последний оценённый: ", rated[0], include_rate=True))
         if gauntlets:
             summary_blocks.append(f"🗺️ Гаунтлетов в базе: <b>{len(gauntlets)}</b>")
-        messages.append(("\n\n".join(summary_blocks), "https://gdbrowser.com/"))
+        messages.append(("\n\n".join(summary_blocks), "https://gdbrowser.com/", None))
     else:
-        for t_type, key, lvl_key, emoji, label, slug, info in (
-            (0, "daily_id", "daily_level_id", "☀️", "Daily уровень", "daily", daily),
-            (1, "weekly_id", "weekly_level_id", "😈", "Weekly Demon", "weekly", weekly),
-            (2, "event_id", "event_level_id", "🎉", "Event уровень", "event", event),
+        for t_type, key, lvl_key, emoji, label, slug, info, tid in (
+            (0, "daily_id", "daily_level_id", "☀️", "Daily уровень", "daily", daily, thread_daily),
+            (1, "weekly_id", "weekly_level_id", "😈", "Weekly Demon", "weekly", weekly, thread_weekly),
+            (2, "event_id", "event_level_id", "🎉", "Event уровень", "event", event, thread_event),
         ):
             if not info:
                 continue
@@ -773,7 +802,8 @@ def main() -> int:
                     new_state[key] = cur_did
                 if cur_lid:
                     new_state[lvl_key] = cur_lid
-                messages.append(format_timely_msg(emoji, label, info, slug))
+                txt, btn = format_timely_msg(emoji, label, info, slug)
+                messages.append((txt, btn, tid))
 
         if gauntlets:
             old_ids = set(state.get("gauntlet_ids", []))
@@ -785,7 +815,8 @@ def main() -> int:
                 if added:
                     new_state["gauntlet_ids"] = cur_ids
                     for gid in added:
-                        messages.append(format_gauntlet_msg(gid, gauntlets[gid]))
+                        txt, btn = format_gauntlet_msg(gid, gauntlets[gid])
+                        messages.append((txt, btn, thread_gauntlets))
 
         if rated:
             old_rated = set(state.get("rated_ids", []))
@@ -799,7 +830,8 @@ def main() -> int:
                         if oid not in merged_ids and len(merged_ids) < 100:
                             merged_ids.append(oid)
                     new_state["rated_ids"] = merged_ids
-                    messages.extend(format_rated_msgs(newly_rated))
+                    for txt, btn in format_rated_msgs(newly_rated):
+                        messages.append((txt, btn, thread_rated))
 
         if len(moderators) >= 20:
             old_mods = state.get("moderators")
@@ -810,20 +842,23 @@ def main() -> int:
                 mod_msgs = format_moderator_changes(old_mods, moderators)
                 if mod_msgs:
                     new_state["moderators"] = moderators
-                    messages.extend(mod_msgs)
+                    for txt, btn in mod_msgs:
+                        messages.append((txt, btn, thread_mods))
 
     if args.dry_run:
         print("\n--- DRY RUN MESSAGES ---")
-        for text, btn in messages:
+        for text, btn, tid in messages:
+            if tid:
+                print(f"[Topic thread_id={tid}]")
             print(text)
             if btn:
                 print(f"[Button: 🌐 Открыть в GDBrowser -> {btn}]")
             print("---")
         return 0
 
-    for idx, (msg, btn_url) in enumerate(messages):
-        send_telegram(token, chat_id, msg, button_url=btn_url)
-        print("Sent Telegram notification.")
+    for idx, (msg, btn_url, tid) in enumerate(messages):
+        send_telegram(token, chat_id, msg, button_url=btn_url, thread_id=tid)
+        print(f"Sent Telegram notification (thread_id={tid}).")
         if idx + 1 < len(messages):
             time.sleep(5)
 
