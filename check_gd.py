@@ -143,6 +143,14 @@ def parse_users_section(raw_users: str) -> dict[str, str]:
     return users
 
 
+def normalize_difficulty(diff: str | None) -> str:
+    if not diff:
+        return "N/A"
+    if "demon" in diff.lower():
+        return "Demon"
+    return diff
+
+
 def normalize_gdbrowser_level(d: dict) -> dict:
     stars = int(d.get("stars") or 0)
     length_str = str(d.get("length") or "").lower()
@@ -180,7 +188,7 @@ def normalize_gdbrowser_level(d: dict) -> dict:
         "is_platformer": is_platformer,
         "coins": coins,
         "verified_coins": verified_coins,
-        "difficulty": d.get("difficulty") or "N/A",
+        "difficulty": normalize_difficulty(d.get("difficulty")),
         "rate_tier": rate_tier,
         "daily_id": daily_num,
     }
@@ -204,8 +212,7 @@ def parse_level_kv(kv: dict, users: dict[str, str] | None = None) -> dict:
         rate_tier = None
 
     if kv.get("17") == "1":
-        d_type = int(kv.get("43", "0")) if kv.get("43", "").isdigit() else 0
-        difficulty = DEMON_NAMES.get(d_type, "Demon")
+        difficulty = "Demon"
     elif kv.get("25") == "1":
         difficulty = "Auto"
     else:
@@ -579,7 +586,7 @@ def format_level_card(info: dict, include_rate: bool = True) -> str:
         card_lines.append(rew_line)
     diff_parts: list[str] = []
     if info.get("difficulty"):
-        diff_parts.append(info["difficulty"])
+        diff_parts.append(normalize_difficulty(info["difficulty"]))
     if include_rate and info.get("rate_tier"):
         diff_parts.append(info["rate_tier"])
     if diff_parts:
@@ -689,7 +696,7 @@ def format_gauntlet_msg(gid: int, ginfo: dict, prefetched_levels: list[dict] | N
         if rew:
             meta_parts.append(rew)
         if lvl.get("difficulty"):
-            meta_parts.append(lvl["difficulty"])
+            meta_parts.append(normalize_difficulty(lvl["difficulty"]))
         if lvl.get("rate_tier"):
             meta_parts.append(lvl["rate_tier"])
         author = lvl.get("author")
