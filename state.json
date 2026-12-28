@@ -1,5 +1,5 @@
 {
-  "daily_id": 3686,
+  "daily_id": 3687,
   "weekly_id": 100489,
   "event_id": 200031,
   "gauntlet_ids": [
@@ -67,6 +67,22 @@
     62
   ],
   "rated_ids": [
+    "153345419",
+    "153345499",
+    "153383953",
+    "153356822",
+    "153587008",
+    "153796268",
+    "154348373",
+    "154578129",
+    "154578502",
+    "154633012",
+    "154633417",
+    "154639518",
+    "154646039",
+    "154646535",
+    "154648627",
+    "154655436",
     "154278360",
     "153653803",
     "153469707",
@@ -150,23 +166,7 @@
     "154291702",
     "152891723",
     "152875874",
-    "142660287",
-    "146581566",
-    "145924680",
-    "154160247",
-    "107888629",
-    "103736507",
-    "129480163",
-    "140732536",
-    "142669350",
-    "150089022",
-    "153345357",
-    "151592022",
-    "151523427",
-    "140428419",
-    "129966295",
-    "129063341",
-    "126400020"
+    "142660287"
   ],
   "moderators": {
     "7560014": {
@@ -482,7 +482,7 @@
   "last_stats_day": "2026-12-27",
   "last_stats_week": "2026-W52",
   "last_stats_month": "2026-12",
-  "daily_level_id": "154172723",
+  "daily_level_id": "142674230",
   "weekly_level_id": "152862257",
   "event_level_id": "154515655",
   "rated_history": [
@@ -1069,6 +1069,150 @@
       "plat": true,
       "coins": 2,
       "diff": "Harder",
+      "tier": "Featured"
+    },
+    {
+      "id": "153345419",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 2,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "153345499",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 2,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "153383953",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "153356822",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "153587008",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "153796268",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 3,
+      "diff": "Demon",
+      "tier": "Epic"
+    },
+    {
+      "id": "154348373",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 3,
+      "diff": "Demon",
+      "tier": "Epic"
+    },
+    {
+      "id": "154578129",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "154578502",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Legendary"
+    },
+    {
+      "id": "154633012",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Epic"
+    },
+    {
+      "id": "154633417",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "154639518",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "154646039",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "154646535",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "154648627",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Epic"
+    },
+    {
+      "id": "154655436",
+      "ts": 1798422672,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
       "tier": "Featured"
     }
   ]
