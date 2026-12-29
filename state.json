@@ -1,6 +1,6 @@
 {
-  "daily_id": 3687,
-  "weekly_id": 100489,
+  "daily_id": 3688,
+  "weekly_id": 100490,
   "event_id": 200031,
   "gauntlet_ids": [
     1,
@@ -67,6 +67,13 @@
     62
   ],
   "rated_ids": [
+    "152030837",
+    "154537106",
+    "151153113",
+    "115161264",
+    "154748422",
+    "112617931",
+    "154114439",
     "153345419",
     "153345499",
     "153383953",
@@ -159,14 +166,7 @@
     "152488013",
     "109041390",
     "152345508",
-    "112876923",
-    "154279802",
-    "137908296",
-    "154081814",
-    "154291702",
-    "152891723",
-    "152875874",
-    "142660287"
+    "112876923"
   ],
   "moderators": {
     "7560014": {
@@ -482,8 +482,8 @@
   "last_stats_day": "2026-12-28",
   "last_stats_week": "2026-W53",
   "last_stats_month": "2026-12",
-  "daily_level_id": "142674230",
-  "weekly_level_id": "152862257",
+  "daily_level_id": "154398388",
+  "weekly_level_id": "152765701",
   "event_level_id": "154515655",
   "rated_history": [
     {
@@ -1212,6 +1212,69 @@
       "stars": 10,
       "plat": false,
       "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "152030837",
+      "ts": 1798505475,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "154537106",
+      "ts": 1798505475,
+      "stars": 10,
+      "plat": false,
+      "coins": 3,
+      "diff": "Demon",
+      "tier": "Legendary"
+    },
+    {
+      "id": "151153113",
+      "ts": 1798505475,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "115161264",
+      "ts": 1798505475,
+      "stars": 10,
+      "plat": false,
+      "coins": 3,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "154748422",
+      "ts": 1798505475,
+      "stars": 10,
+      "plat": false,
+      "coins": 3,
+      "diff": "Demon",
+      "tier": "Featured"
+    },
+    {
+      "id": "112617931",
+      "ts": 1798505475,
+      "stars": 10,
+      "plat": false,
+      "coins": 0,
+      "diff": "Demon",
+      "tier": "Star Rate"
+    },
+    {
+      "id": "154114439",
+      "ts": 1798505475,
+      "stars": 10,
+      "plat": false,
+      "coins": 3,
       "diff": "Demon",
       "tier": "Featured"
     }
