@@ -1,5 +1,5 @@
 {
-  "daily_id": 3691,
+  "daily_id": 3692,
   "weekly_id": 100490,
   "event_id": 200031,
   "gauntlet_ids": [
@@ -67,6 +67,20 @@
     62
   ],
   "rated_ids": [
+    "151541954",
+    "143453150",
+    "154938392",
+    "146408842",
+    "115459014",
+    "154975268",
+    "154594165",
+    "153804261",
+    "118054275",
+    "153580692",
+    "150344043",
+    "154602548",
+    "145627323",
+    "154857255",
     "151585802",
     "154901165",
     "154476845",
@@ -152,21 +166,7 @@
     "154518190",
     "99041731",
     "154528734",
-    "154314497",
-    "121116847",
-    "153338296",
-    "154516446",
-    "154522973",
-    "141885811",
-    "154364372",
-    "154482179",
-    "154398388",
-    "154562673",
-    "154040935",
-    "153141131",
-    "154433489",
-    "154515655",
-    "153345398"
+    "154314497"
   ],
   "moderators": {
     "7560014": {
@@ -482,7 +482,7 @@
   "last_stats_day": "2027-01-02",
   "last_stats_week": "2026-W53",
   "last_stats_month": "2027-01",
-  "daily_level_id": "151585802",
+  "daily_level_id": "154938392",
   "weekly_level_id": "152765701",
   "event_level_id": "154515655",
   "rated_history": [
@@ -1682,6 +1682,132 @@
       "coins": 0,
       "diff": "Harder",
       "tier": "Star Rate"
+    },
+    {
+      "id": "151541954",
+      "ts": 1798860083,
+      "stars": 1,
+      "plat": false,
+      "coins": 0,
+      "diff": "Auto",
+      "tier": "Legendary"
+    },
+    {
+      "id": "143453150",
+      "ts": 1798860083,
+      "stars": 1,
+      "plat": false,
+      "coins": 0,
+      "diff": "Auto",
+      "tier": "Epic"
+    },
+    {
+      "id": "154938392",
+      "ts": 1798860083,
+      "stars": 8,
+      "plat": false,
+      "coins": 0,
+      "diff": "Insane",
+      "tier": "Epic"
+    },
+    {
+      "id": "146408842",
+      "ts": 1798860083,
+      "stars": 8,
+      "plat": false,
+      "coins": 0,
+      "diff": "Insane",
+      "tier": "Featured"
+    },
+    {
+      "id": "115459014",
+      "ts": 1798860083,
+      "stars": 5,
+      "plat": true,
+      "coins": 2,
+      "diff": "Hard",
+      "tier": "Featured"
+    },
+    {
+      "id": "154975268",
+      "ts": 1798860083,
+      "stars": 8,
+      "plat": false,
+      "coins": 3,
+      "diff": "Insane",
+      "tier": "Featured"
+    },
+    {
+      "id": "154594165",
+      "ts": 1798860083,
+      "stars": 5,
+      "plat": false,
+      "coins": 0,
+      "diff": "Hard",
+      "tier": "Featured"
+    },
+    {
+      "id": "153804261",
+      "ts": 1798860083,
+      "stars": 6,
+      "plat": false,
+      "coins": 0,
+      "diff": "Harder",
+      "tier": "Featured"
+    },
+    {
+      "id": "118054275",
+      "ts": 1798860083,
+      "stars": 7,
+      "plat": false,
+      "coins": 0,
+      "diff": "Harder",
+      "tier": "Featured"
+    },
+    {
+      "id": "153580692",
+      "ts": 1798860083,
+      "stars": 4,
+      "plat": false,
+      "coins": 3,
+      "diff": "Hard",
+      "tier": "Star Rate"
+    },
+    {
+      "id": "150344043",
+      "ts": 1798860083,
+      "stars": 6,
+      "plat": false,
+      "coins": 2,
+      "diff": "Harder",
+      "tier": "Star Rate"
+    },
+    {
+      "id": "154602548",
+      "ts": 1798860083,
+      "stars": 6,
+      "plat": false,
+      "coins": 1,
+      "diff": "Harder",
+      "tier": "Star Rate"
+    },
+    {
+      "id": "145627323",
+      "ts": 1798860083,
+      "stars": 6,
+      "plat": false,
+      "coins": 0,
+      "diff": "Harder",
+      "tier": "Featured"
+    },
+    {
+      "id": "154857255",
+      "ts": 1798860083,
+      "stars": 7,
+      "plat": false,
+      "coins": 1,
+      "diff": "Harder",
+      "tier": "Featured"
     }
   ]
 }
